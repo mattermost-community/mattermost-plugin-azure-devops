@@ -1,0 +1,7 @@
+allowBuilds:
+  "mattermost-webapp@https://codeload.github.com/mattermost/mattermost-webapp/tar.gz/23f5f93d9f12a7e2b5623e5cee6814366abd9a0f": true
+  "mattermost-redux@https://codeload.github.com/mattermost/mattermost-redux/tar.gz/40e5bd5a18daa919c62a06b360aa27f2e6ed3e13": true
+  "marked@https://codeload.github.com/mattermost/marked/tar.gz/3a9d0a5bd6d735df1a716ab50f73d58a1d865bdb": true
+  "react-bootstrap@https://codeload.github.com/mattermost/react-bootstrap/tar.gz/c6957962364e0818a51bbfd13e89919903b422d6": true
+  "react-window@https://codeload.github.com/mattermost/react-window/tar.gz/4c694b7633a2527a42c4952235719fefa3accb80": true
+  "redux-offline@https://codeload.github.com/enahum/redux-offline/tar.gz/885024de96b6ec73650c340c8928066585c413df": true

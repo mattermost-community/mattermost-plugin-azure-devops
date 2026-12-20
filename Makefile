@@ -1,5 +1,5 @@
 GO ?= $(shell command -v go 2> /dev/null)
-NPM ?= $(shell command -v npm 2> /dev/null)
+PNPM ?= $(shell command -v pnpm 2> /dev/null)
 CURL ?= $(shell command -v curl 2> /dev/null)
 MM_DEBUG ?=
 MANIFEST_FILE ?= plugin.json
@@ -12,6 +12,9 @@ DEFAULT_GOOS := $(shell go env GOOS)
 DEFAULT_GOARCH := $(shell go env GOARCH)
 
 export GO111MODULE=on
+
+# Node 17+ uses OpenSSL 3 which disables the MD4 hashing webpack 4 relies on.
+export NODE_OPTIONS ?= --openssl-legacy-provider
 
 # You can include assets this directory into the bundle. This can be e.g. used to include profile pictures.
 ASSETS_DIR ?= assets
@@ -45,8 +48,8 @@ check-style: webapp/node_modules
 	@echo Checking for style guide compliance
 
 ifneq ($(HAS_WEBAPP),)
-	cd webapp && npm run lint
-	cd webapp && npm run check-types
+	cd webapp && $(PNPM) run lint
+	cd webapp && $(PNPM) run check-types
 endif
 
 ifneq ($(HAS_SERVER),)
@@ -93,7 +96,7 @@ endif
 ## Ensures NPM dependencies are installed without having to run this all the time.
 webapp/node_modules: $(wildcard webapp/package.json)
 ifneq ($(HAS_WEBAPP),)
-	cd webapp && $(NPM) install
+	cd webapp && $(PNPM) install --ignore-scripts
 	touch $@
 endif
 
@@ -102,9 +105,9 @@ endif
 webapp: webapp/node_modules
 ifneq ($(HAS_WEBAPP),)
 ifeq ($(MM_DEBUG),)
-	cd webapp && $(NPM) run build;
+	cd webapp && $(PNPM) run build;
 else
-	cd webapp && $(NPM) run debug;
+	cd webapp && $(PNPM) run debug;
 endif
 endif
 
@@ -154,9 +157,9 @@ deploy: dist
 .PHONY: watch
 watch: server bundle
 ifeq ($(MM_DEBUG),)
-	cd webapp && $(NPM) run build:watch
+	cd webapp && $(PNPM) run build:watch
 else
-	cd webapp && $(NPM) run debug:watch
+	cd webapp && $(PNPM) run debug:watch
 endif
 
 ## Installs a previous built plugin with updated webpack assets to a server.
@@ -211,7 +214,7 @@ ifneq ($(HAS_SERVER),)
 	$(GO) test -v $(GO_TEST_FLAGS) ./server/...
 endif
 ifneq ($(HAS_WEBAPP),)
-	cd webapp && $(NPM) run test;
+	cd webapp && $(PNPM) run test;
 endif
 ifneq ($(wildcard ./build/sync/plan/.),)
 	cd ./build/sync && $(GO) test -v $(GO_TEST_FLAGS) ./...

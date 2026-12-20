@@ -37,9 +37,9 @@ HAS_MM_UTILITIES ?= $(wildcard $(MM_UTILITIES_DIR)/.)
 # Store the current path for later use
 PWD ?= $(shell pwd)
 
-# Ensure that npm (and thus node) is installed.
+# Ensure that pnpm (and thus node) is installed.
 ifneq ($(HAS_WEBAPP),)
-ifeq ($(NPM),)
-    $(error "npm is not available: see https://www.npmjs.com/get-npm")
+ifeq ($(PNPM),)
+    $(error "pnpm is not available: see https://pnpm.io/installation")
 endif
 endif

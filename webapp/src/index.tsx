@@ -17,6 +17,7 @@ import Rhs from 'containers/Rhs';
 import LinkModal from 'containers/modals/LinkModal';
 import TaskModal from 'containers/modals/TaskModal';
 import SubscribeModal from 'containers/modals/SubscribeModal';
+import PatConnectModal from 'containers/modals/PatConnectModal';
 
 import App from './app';
 
@@ -32,6 +33,7 @@ export default class Plugin {
         registry.registerRootComponent(TaskModal);
         registry.registerRootComponent(LinkModal);
         registry.registerRootComponent(SubscribeModal);
+        registry.registerRootComponent(PatConnectModal);
 
         registry.registerWebSocketEventHandler(`custom_${Constants.common.pluginId}_connect`, handleConnect(store));
 

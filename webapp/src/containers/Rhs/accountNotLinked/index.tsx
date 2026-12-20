@@ -24,7 +24,6 @@ const AccountNotLinked = () => {
 
     const handlePatActionDone = () => {
         setShowPatModal(false);
-        window.location.reload();
     };
 
     return (

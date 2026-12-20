@@ -9,7 +9,7 @@ import usePluginApi from 'hooks/usePluginApi';
 import useForm from 'hooks/useForm';
 
 const PatConnectModal = ({isVisible, onHide, onActionDone}: {isVisible: boolean; onHide: () => void; onActionDone: () => void}) => {
-    const {formFields, errorState, onChangeFormField, resetFormFields, isErrorInFormValidation} = useForm(
+    const {formFields, errorState, onChangeFormField, isErrorInFormValidation} = useForm(
         pluginConstants.form.patConnectModalFields,
     );
     const {makeApiRequestWithCompletionStatus, getApiState} = usePluginApi();

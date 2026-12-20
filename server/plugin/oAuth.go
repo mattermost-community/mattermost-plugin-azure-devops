@@ -274,7 +274,7 @@ func (p *Plugin) GenerateAndStorePatToken(mattermostUserID, pat string) error {
 		if _, DMErr := p.DM(mattermostUserID, constants.ErrMsgPATInvalid, false); DMErr != nil {
 			return DMErr
 		}
-		return errors.Wrap(err, "invalid personal access token")
+		return fmt.Errorf("invalid personal access token")
 	}
 
 	azureDevopsUser, err := p.Store.LoadAzureDevopsUserDetails(userProfile.ID)
@@ -282,12 +282,12 @@ func (p *Plugin) GenerateAndStorePatToken(mattermostUserID, pat string) error {
 		if _, DMErr := p.DM(mattermostUserID, constants.GenericErrorMessage, false); DMErr != nil {
 			return DMErr
 		}
-		return errors.Wrap(err, "failed to get the user details")
+		return fmt.Errorf("failed to get the user details")
 	}
 
 	if azureDevopsUser.AccessToken != "" {
 		if _, DMErr := p.DM(mattermostUserID, fmt.Sprintf(constants.ErrorMessageAzureDevopsAccountAlreadyConnected, userProfile.Email), false); DMErr != nil {
-			return errors.Wrap(err, "failed to DM user")
+			return fmt.Errorf("failed to DM user")
 		}
 		return fmt.Errorf(constants.ErrorMessageAzureDevopsAccountAlreadyConnected, userProfile.Email)
 	}
@@ -339,7 +339,7 @@ func (p *Plugin) PatConnect(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := p.GenerateAndStorePatToken(mattermostUserID, body.PersonalAccessToken); err != nil {
-		p.API.LogError(constants.ErrMsgPATConnectFailed, "Error", err.Error())
+		p.API.LogError(constants.ErrMsgPATConnectFailed, "Error", "failed to process PAT connection")
 		http.Error(w, constants.ErrMsgPATConnectFailed, http.StatusInternalServerError)
 		return
 	}

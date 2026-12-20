@@ -8,3 +8,5 @@
     - **Encryption Secret**: Regenerate a new encryption secret.
 
       ![image](https://user-images.githubusercontent.com/100013900/181712756-c235fad3-e978-45c3-894a-5834832b872a.png)
+
+**Note on Personal Access Token (PAT) authentication:** PAT authentication does not require any additional plugin-wide configuration. The Encryption Secret configured above is used to encrypt and store PATs securely. Users can connect using PAT through the plugin UI without any server configuration changes.

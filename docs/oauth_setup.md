@@ -23,3 +23,7 @@
 **Note**: This plugin uses the OAuth authentication protocol and requires Third-party application access via OAuth for the organization to be enabled. To enable this setting, navigate to Organization Settings > Security > Policies, and set the Third-party application access via OAuth for the organization setting to On.
 
 ![image](https://user-images.githubusercontent.com/72438220/195812872-d97c6a80-2e84-4943-a1c4-3e570b10f995.png)
+
+## Alternative: Personal Access Token (PAT) Authentication
+
+As an alternative to OAuth, users can connect their Azure DevOps account using a Personal Access Token (PAT). This does not require registering an OAuth app or configuring OAuth settings. Users can connect via PAT by clicking on the "Connect with PAT" button in the plugin's right-hand sidebar, or through the plugin UI. PAT authentication is an additional method and works alongside the existing OAuth workflow — existing OAuth users are not affected.

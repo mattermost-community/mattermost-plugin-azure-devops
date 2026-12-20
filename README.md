@@ -34,6 +34,8 @@ This plugin contains the following features:
     /azuredevops disconnect
     ```
 
+- Personal Access Token (PAT): A user can also connect to their Azure DevOps account using a Personal Access Token as an alternative to OAuth. This can be done by clicking on the "Connect with PAT" button in RHS, which opens a modal to enter the PAT. PAT authentication is an additional method and does not replace or change the existing OAuth workflow.
+
 - Link projects: A user can link a project existing on Azure DevOps using the slash command below or clicking on the "Link new project" button in RHS.
 
     ```
@@ -144,11 +146,11 @@ To add a new subscription for a linked project click on the project title under 
 
 ## Connecting to Azure Devops
   - Enter slash command `/azuredevops connect`.
-  - You will get a response with a link to connect your Azure DevOps account.
+  - You will get a response with a link to connect your Azure DevOps account via OAuth, or click on the "Connect with PAT" button in RHS to connect using a Personal Access Token.
 
     ![image](https://user-images.githubusercontent.com/100013900/181709568-9468b4a7-aaef-45a5-8968-882d560f43c3.png)
 
-  - Click on that link. If it asks for a login, enter your credentials and connect to your account.
+  - Click on that link. If it asks for a login, enter your credentials and connect to your account. For PAT, enter your Azure DevOps Personal Access Token in the modal.
 
 After connecting successfully, you will get a direct message from the Azure DevOps bot containing a Welcome message and some useful information. 
 

@@ -1,19 +1,15 @@
 package store
 
 import (
-	"encoding/json"
-	"reflect"
+	"errors"
 	"testing"
 
-	"bou.ke/monkey"
-	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
 
 	"github.com/mattermost/mattermost-plugin-azure-devops/server/serializers"
 )
 
 func TestNewSubscriptionListt(t *testing.T) {
-	defer monkey.UnpatchAll()
 	for _, testCase := range []struct {
 		description string
 	}{
@@ -29,7 +25,13 @@ func TestNewSubscriptionListt(t *testing.T) {
 }
 
 func TestStoreSubscriptionAtomicModify(t *testing.T) {
-	defer monkey.UnpatchAll()
+	origSubscriptionListFromJSON := subscriptionListFromJSONFunc
+	origMarshal := jsonMarshalFunc
+	defer func() {
+		subscriptionListFromJSONFunc = origSubscriptionListFromJSON
+		jsonMarshalFunc = origMarshal
+	}()
+
 	subscriptionList := NewSubscriptionList()
 	subscriptionList.AddSubscription("mockMattermostUserId", &serializers.SubscriptionDetails{
 		OrganizationName: "mockOrganization",
@@ -58,12 +60,12 @@ func TestStoreSubscriptionAtomicModify(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.Patch(SubscriptionListFromJSON, func([]byte) (*SubscriptionList, error) {
+			subscriptionListFromJSONFunc = func([]byte) (*SubscriptionList, error) {
 				return subscriptionList, testCase.subscriptionListFromJSON
-			})
-			monkey.Patch(json.Marshal, func(interface{}) ([]byte, error) {
+			}
+			jsonMarshalFunc = func(interface{}) ([]byte, error) {
 				return []byte{}, testCase.marshalError
-			})
+			}
 			resp, err := storeSubscriptionAtomicModify(&serializers.SubscriptionDetails{}, []byte{})
 
 			if testCase.marshalError != nil || testCase.subscriptionListFromJSON != nil {
@@ -79,8 +81,10 @@ func TestStoreSubscriptionAtomicModify(t *testing.T) {
 }
 
 func TestStoreSubscription(t *testing.T) {
-	defer monkey.UnpatchAll()
-	s := Store{}
+	origGetSubscriptionListMapKey := getSubscriptionListMapKeyFunc
+	defer func() { getSubscriptionListMapKeyFunc = origGetSubscriptionListMapKey }()
+
+	s := &Store{testSeams: &storeTestSeams{}}
 	for _, testCase := range []struct {
 		description string
 		err         error
@@ -94,12 +98,12 @@ func TestStoreSubscription(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.Patch(GetSubscriptionListMapKey, func() string {
+			getSubscriptionListMapKeyFunc = func() string {
 				return "mockSubscriptionKey"
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&s), "AtomicModify", func(*Store, string, func([]byte) ([]byte, error)) error {
+			}
+			s.testSeams.atomicModifyFunc = func(string, func([]byte) ([]byte, error)) error {
 				return testCase.err
-			})
+			}
 
 			err := s.StoreSubscription(&serializers.SubscriptionDetails{})
 
@@ -114,7 +118,6 @@ func TestStoreSubscription(t *testing.T) {
 }
 
 func TestAddSubscription(t *testing.T) {
-	defer monkey.UnpatchAll()
 	subscriptionList := NewSubscriptionList()
 	for _, testCase := range []struct {
 		description string
@@ -124,10 +127,6 @@ func TestAddSubscription(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.Patch(GetProjectKey, func(string, string) string {
-				return "mockMattermostUserID"
-			})
-
 			subscriptionList.AddSubscription("mockMattermostUserId", &serializers.SubscriptionDetails{
 				OrganizationName: "mockOrganization",
 				ProjectID:        "mockProjectID",
@@ -142,8 +141,14 @@ func TestAddSubscription(t *testing.T) {
 }
 
 func TestGetSubscriptionList(t *testing.T) {
-	defer monkey.UnpatchAll()
-	s := Store{}
+	origGetSubscriptionListMapKey := getSubscriptionListMapKeyFunc
+	origSubscriptionListFromJSON := subscriptionListFromJSONFunc
+	defer func() {
+		getSubscriptionListMapKeyFunc = origGetSubscriptionListMapKey
+		subscriptionListFromJSONFunc = origSubscriptionListFromJSON
+	}()
+
+	s := &Store{testSeams: &storeTestSeams{}}
 	for _, testCase := range []struct {
 		description           string
 		err                   error
@@ -162,15 +167,15 @@ func TestGetSubscriptionList(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.Patch(GetSubscriptionListMapKey, func() string {
+			getSubscriptionListMapKeyFunc = func() string {
 				return "mockMattermostUserID"
-			})
-			monkey.Patch(SubscriptionListFromJSON, func([]byte) (*SubscriptionList, error) {
+			}
+			subscriptionListFromJSONFunc = func([]byte) (*SubscriptionList, error) {
 				return &SubscriptionList{}, testCase.subscriptionListError
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&s), "Load", func(*Store, string) ([]byte, error) {
+			}
+			s.testSeams.loadFunc = func(string) ([]byte, error) {
 				return []byte("mockState"), testCase.err
-			})
+			}
 
 			subscriptionList, err := s.GetSubscriptionList()
 
@@ -187,8 +192,7 @@ func TestGetSubscriptionList(t *testing.T) {
 }
 
 func TestGetAllSubscriptions(t *testing.T) {
-	defer monkey.UnpatchAll()
-	s := Store{}
+	s := &Store{testSeams: &storeTestSeams{}}
 	for _, testCase := range []struct {
 		description string
 		err         error
@@ -202,9 +206,9 @@ func TestGetAllSubscriptions(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(&s), "GetSubscriptionList", func(*Store) (*SubscriptionList, error) {
+			s.testSeams.getSubscriptionListFunc = func() (*SubscriptionList, error) {
 				return &SubscriptionList{}, testCase.err
-			})
+			}
 
 			subscriptionList, err := s.GetAllSubscriptions("mockMattermostUserID")
 
@@ -220,7 +224,13 @@ func TestGetAllSubscriptions(t *testing.T) {
 }
 
 func TestDeleteSubscriptionAtomicModify(t *testing.T) {
-	defer monkey.UnpatchAll()
+	origSubscriptionListFromJSON := subscriptionListFromJSONFunc
+	origMarshal := jsonMarshalFunc
+	defer func() {
+		subscriptionListFromJSONFunc = origSubscriptionListFromJSON
+		jsonMarshalFunc = origMarshal
+	}()
+
 	subscriptionList := NewSubscriptionList()
 	subscriptionList.AddSubscription("mockMattermostUserId", &serializers.SubscriptionDetails{
 		OrganizationName: "mockOrganization",
@@ -249,12 +259,12 @@ func TestDeleteSubscriptionAtomicModify(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.Patch(SubscriptionListFromJSON, func([]byte) (*SubscriptionList, error) {
+			subscriptionListFromJSONFunc = func([]byte) (*SubscriptionList, error) {
 				return subscriptionList, testCase.subscriptionListFromJSON
-			})
-			monkey.Patch(json.Marshal, func(interface{}) ([]byte, error) {
+			}
+			jsonMarshalFunc = func(interface{}) ([]byte, error) {
 				return []byte{}, testCase.marshalError
-			})
+			}
 			resp, err := deleteSubscriptionAtomicModify(&serializers.SubscriptionDetails{}, []byte{})
 
 			if testCase.marshalError != nil || testCase.subscriptionListFromJSON != nil {
@@ -270,8 +280,10 @@ func TestDeleteSubscriptionAtomicModify(t *testing.T) {
 }
 
 func TestDeleteSubscription(t *testing.T) {
-	defer monkey.UnpatchAll()
-	s := Store{}
+	origGetSubscriptionListMapKey := getSubscriptionListMapKeyFunc
+	defer func() { getSubscriptionListMapKeyFunc = origGetSubscriptionListMapKey }()
+
+	s := &Store{testSeams: &storeTestSeams{}}
 	for _, testCase := range []struct {
 		description string
 		err         error
@@ -285,12 +297,12 @@ func TestDeleteSubscription(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.Patch(GetSubscriptionListMapKey, func() string {
+			getSubscriptionListMapKeyFunc = func() string {
 				return "mockSubscriotioKey"
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&s), "AtomicModify", func(*Store, string, func([]byte) ([]byte, error)) error {
+			}
+			s.testSeams.atomicModifyFunc = func(string, func([]byte) ([]byte, error)) error {
 				return testCase.err
-			})
+			}
 
 			err := s.DeleteSubscription(&serializers.SubscriptionDetails{})
 
@@ -305,7 +317,6 @@ func TestDeleteSubscription(t *testing.T) {
 }
 
 func TestDeleteSubscriptionByKey(t *testing.T) {
-	defer monkey.UnpatchAll()
 	subscriptionList := NewSubscriptionList()
 	subscriptionList.AddSubscription("mockMattermostUserID", &serializers.SubscriptionDetails{
 		ProjectName: "mockProjectName",
@@ -326,7 +337,9 @@ func TestDeleteSubscriptionByKey(t *testing.T) {
 }
 
 func TestSubscriptionListFromJSON(t *testing.T) {
-	defer monkey.UnpatchAll()
+	origUnmarshal := jsonUnmarshalFunc
+	defer func() { jsonUnmarshalFunc = origUnmarshal }()
+
 	for _, testCase := range []struct {
 		description string
 		bytes       []byte
@@ -343,9 +356,9 @@ func TestSubscriptionListFromJSON(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.Patch(json.Unmarshal, func([]byte, interface{}) error {
+			jsonUnmarshalFunc = func([]byte, interface{}) error {
 				return testCase.err
-			})
+			}
 
 			resp, err := SubscriptionListFromJSON(testCase.bytes)
 

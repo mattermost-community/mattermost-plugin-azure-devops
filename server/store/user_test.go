@@ -2,10 +2,8 @@ package store
 
 import (
 	"errors"
-	"reflect"
 	"testing"
 
-	"bou.ke/monkey"
 	"github.com/stretchr/testify/assert"
 
 	"github.com/mattermost/mattermost-plugin-azure-devops/server/serializers"
@@ -13,8 +11,14 @@ import (
 )
 
 func TestStoreUser(t *testing.T) {
-	defer monkey.UnpatchAll()
-	s := Store{}
+	origGetAzureDevopsUserKey := getAzureDevopsUserKeyFunc
+	origGetOAuthKey := getOAuthKeyFunc
+	defer func() {
+		getAzureDevopsUserKeyFunc = origGetAzureDevopsUserKey
+		getOAuthKeyFunc = origGetOAuthKey
+	}()
+
+	s := &Store{testSeams: &storeTestSeams{}}
 	for _, testCase := range []struct {
 		description string
 		err         error
@@ -28,18 +32,18 @@ func TestStoreUser(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.Patch(GetAzureDevopsUserKey, func(string) string {
+			getAzureDevopsUserKeyFunc = func(string) string {
 				return testutils.MockAzureDevopsUserID
-			})
-			monkey.Patch(GetOAuthKey, func(string) string {
+			}
+			getOAuthKeyFunc = func(string) string {
 				return "mockMattermostUserID"
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&s), "StoreJSON", func(*Store, string, interface{}) error {
+			}
+			s.testSeams.storeJSONFunc = func(string, interface{}) error {
 				return testCase.err
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&s), "Store", func(*Store, string, []byte) error {
+			}
+			s.testSeams.storeFunc = func(string, []byte) error {
 				return testCase.err
-			})
+			}
 
 			err := s.StoreAzureDevopsUserDetailsWithMattermostUserID(&serializers.User{})
 
@@ -54,8 +58,10 @@ func TestStoreUser(t *testing.T) {
 }
 
 func TestLoadUser(t *testing.T) {
-	defer monkey.UnpatchAll()
-	s := Store{}
+	origGetOAuthKey := getOAuthKeyFunc
+	defer func() { getOAuthKeyFunc = origGetOAuthKey }()
+
+	s := &Store{testSeams: &storeTestSeams{}}
 	for _, testCase := range []struct {
 		description string
 		err         error
@@ -69,12 +75,12 @@ func TestLoadUser(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.Patch(GetOAuthKey, func(string) string {
+			getOAuthKeyFunc = func(string) string {
 				return "mockMattermostUserID"
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&s), "LoadJSON", func(*Store, string, interface{}) error {
+			}
+			s.testSeams.loadJSONFunc = func(string, interface{}) error {
 				return testCase.err
-			})
+			}
 
 			user, err := s.LoadAzureDevopsUserDetails(testutils.MockAzureDevopsUserID)
 
@@ -91,8 +97,14 @@ func TestLoadUser(t *testing.T) {
 }
 
 func TestDeleteUser(t *testing.T) {
-	defer monkey.UnpatchAll()
-	s := Store{}
+	origGetAzureDevopsUserKey := getAzureDevopsUserKeyFunc
+	origGetOAuthKey := getOAuthKeyFunc
+	defer func() {
+		getAzureDevopsUserKeyFunc = origGetAzureDevopsUserKey
+		getOAuthKeyFunc = origGetOAuthKey
+	}()
+
+	s := &Store{testSeams: &storeTestSeams{}}
 	for _, testCase := range []struct {
 		description string
 		err         error
@@ -106,18 +118,18 @@ func TestDeleteUser(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.Patch(GetAzureDevopsUserKey, func(string) string {
+			getAzureDevopsUserKeyFunc = func(string) string {
 				return testutils.MockAzureDevopsUserID
-			})
-			monkey.Patch(GetOAuthKey, func(string) string {
+			}
+			getOAuthKeyFunc = func(string) string {
 				return "mockMattermostUserID"
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&s), "LoadAzureDevopsUserIDFromMattermostUser", func(*Store, string) (string, error) {
+			}
+			s.testSeams.loadAzureDevopsUserIDFunc = func(string) (string, error) {
 				return testutils.MockAzureDevopsUserID, testCase.err
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&s), "Delete", func(*Store, string) error {
+			}
+			s.testSeams.deleteFunc = func(string) error {
 				return testCase.err
-			})
+			}
 
 			isDeleted, err := s.DeleteUser("mockMattermostUserID")
 

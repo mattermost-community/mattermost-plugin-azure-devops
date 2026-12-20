@@ -1,10 +1,8 @@
 package store
 
 import (
-	"encoding/json"
-	"time"
-
 	"github.com/pkg/errors"
+	"time"
 
 	"github.com/mattermost/mattermost-plugin-azure-devops/server/constants"
 	"github.com/mattermost/mattermost-plugin-azure-devops/server/serializers"
@@ -35,13 +33,19 @@ func NewSubscriptionList() *SubscriptionList {
 }
 
 func storeSubscriptionAtomicModify(subscription *serializers.SubscriptionDetails, initialBytes []byte) ([]byte, error) {
-	subscriptionList, err := SubscriptionListFromJSON(initialBytes)
+	var subscriptionList *SubscriptionList
+	var err error
+	if subscriptionListFromJSONFunc != nil {
+		subscriptionList, err = subscriptionListFromJSONFunc(initialBytes)
+	} else {
+		subscriptionList, err = SubscriptionListFromJSON(initialBytes)
+	}
 	if err != nil {
 		return nil, err
 	}
 
 	subscriptionList.AddSubscription(subscription.MattermostUserID, subscription)
-	modifiedBytes, marshalErr := json.Marshal(subscriptionList)
+	modifiedBytes, marshalErr := jsonMarshalFunc(subscriptionList)
 	if marshalErr != nil {
 		return nil, marshalErr
 	}
@@ -120,6 +124,9 @@ func (subscriptionList *SubscriptionList) AddSubscription(userID string, subscri
 }
 
 func (s *Store) GetSubscriptionList() (*SubscriptionList, error) {
+	if s.testSeams != nil && s.testSeams.getSubscriptionListFunc != nil {
+		return s.testSeams.getSubscriptionListFunc()
+	}
 	key := GetSubscriptionListMapKey()
 	initialBytes, appErr := s.Load(key)
 	if appErr != nil {
@@ -159,13 +166,19 @@ func (s *Store) GetAllSubscriptions(userID string) ([]*serializers.SubscriptionD
 }
 
 func deleteSubscriptionAtomicModify(subscription *serializers.SubscriptionDetails, initialBytes []byte) ([]byte, error) {
-	subscriptionList, err := SubscriptionListFromJSON(initialBytes)
+	var subscriptionList *SubscriptionList
+	var err error
+	if subscriptionListFromJSONFunc != nil {
+		subscriptionList, err = subscriptionListFromJSONFunc(initialBytes)
+	} else {
+		subscriptionList, err = SubscriptionListFromJSON(initialBytes)
+	}
 	if err != nil {
 		return nil, err
 	}
 
 	subscriptionList.DeleteSubscriptionByKey(subscription.MattermostUserID, subscription.SubscriptionID)
-	modifiedBytes, marshalErr := json.Marshal(subscriptionList)
+	modifiedBytes, marshalErr := jsonMarshalFunc(subscriptionList)
 	if marshalErr != nil {
 		return nil, marshalErr
 	}
@@ -194,7 +207,10 @@ func (subscriptionList *SubscriptionList) DeleteSubscriptionByKey(userID, subscr
 func SubscriptionListFromJSON(bytes []byte) (*SubscriptionList, error) {
 	var subscriptionList *SubscriptionList
 	if len(bytes) != 0 {
-		unmarshalErr := json.Unmarshal(bytes, &subscriptionList)
+		if subscriptionListFromJSONFunc != nil {
+			return subscriptionListFromJSONFunc(bytes)
+		}
+		unmarshalErr := jsonUnmarshalFunc(bytes, &subscriptionList)
 		if unmarshalErr != nil {
 			return nil, unmarshalErr
 		}

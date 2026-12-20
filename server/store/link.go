@@ -1,8 +1,6 @@
 package store
 
 import (
-	"encoding/json"
-
 	"github.com/pkg/errors"
 
 	"github.com/mattermost/mattermost-plugin-azure-devops/server/constants"
@@ -29,12 +27,18 @@ func NewProjectList() *ProjectList {
 }
 
 func storeProjectAtomicModify(project *serializers.ProjectDetails, initialBytes []byte) ([]byte, error) {
-	projectList, err := ProjectListFromJSON(initialBytes)
+	var projectList *ProjectList
+	var err error
+	if projectListFromJSONFunc != nil {
+		projectList, err = projectListFromJSONFunc(initialBytes)
+	} else {
+		projectList, err = ProjectListFromJSON(initialBytes)
+	}
 	if err != nil {
 		return nil, err
 	}
 	projectList.AddProject(project.MattermostUserID, project)
-	modifiedBytes, marshalErr := json.Marshal(projectList)
+	modifiedBytes, marshalErr := jsonMarshalFunc(projectList)
 	if marshalErr != nil {
 		return nil, marshalErr
 	}
@@ -67,6 +71,9 @@ func (projectList *ProjectList) AddProject(userID string, project *serializers.P
 }
 
 func (s *Store) GetProject() (*ProjectList, error) {
+	if s.testSeams != nil && s.testSeams.getProjectFunc != nil {
+		return s.testSeams.getProjectFunc()
+	}
 	key := GetProjectListMapKey()
 	initialBytes, appErr := s.Load(key)
 	if appErr != nil {
@@ -92,13 +99,19 @@ func (s *Store) GetAllProjects(userID string) ([]serializers.ProjectDetails, err
 }
 
 func deleteProjectAtomicModify(project *serializers.ProjectDetails, initialBytes []byte) ([]byte, error) {
-	projectList, err := ProjectListFromJSON(initialBytes)
+	var projectList *ProjectList
+	var err error
+	if projectListFromJSONFunc != nil {
+		projectList, err = projectListFromJSONFunc(initialBytes)
+	} else {
+		projectList, err = ProjectListFromJSON(initialBytes)
+	}
 	if err != nil {
 		return nil, err
 	}
 	projectKey := GetProjectKey(project.ProjectID, project.MattermostUserID)
 	projectList.DeleteProjectByKey(project.MattermostUserID, projectKey)
-	modifiedBytes, marshalErr := json.Marshal(projectList)
+	modifiedBytes, marshalErr := jsonMarshalFunc(projectList)
 	if marshalErr != nil {
 		return nil, marshalErr
 	}
@@ -127,7 +140,10 @@ func (projectList *ProjectList) DeleteProjectByKey(userID, projectKey string) {
 func ProjectListFromJSON(bytes []byte) (*ProjectList, error) {
 	var projectList *ProjectList
 	if len(bytes) != 0 {
-		unmarshalErr := json.Unmarshal(bytes, &projectList)
+		if projectListFromJSONFunc != nil {
+			return projectListFromJSONFunc(bytes)
+		}
+		unmarshalErr := jsonUnmarshalFunc(bytes, &projectList)
 		if unmarshalErr != nil {
 			return nil, unmarshalErr
 		}

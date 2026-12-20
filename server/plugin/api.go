@@ -22,6 +22,15 @@ import (
 	"github.com/mattermost/mattermost-plugin-azure-devops/server/serializers"
 )
 
+// jsonMarshalFunc is a seam for json.Marshal, allowing tests to simulate marshal failures without monkey-patching.
+var jsonMarshalFunc = json.Marshal
+
+// isValidIDFunc is a seam for model.IsValidId.
+var isValidIDFunc = model.IsValidId
+
+// timeParseFunc is a seam for time.Parse.
+var timeParseFunc = time.Parse
+
 // Initializes the plugin REST API
 func (p *Plugin) InitAPI() *mux.Router {
 	r := mux.NewRouter()
@@ -41,6 +50,8 @@ func (p *Plugin) InitRoutes() {
 	// OAuth
 	s.HandleFunc(constants.PathOAuthConnect, p.handleAuthRequired(p.OAuthConnect)).Methods(http.MethodGet)
 	s.HandleFunc(constants.PathOAuthCallback, p.handleAuthRequired(p.OAuthComplete)).Methods(http.MethodGet)
+	// PAT connect
+	s.HandleFunc(constants.PathPatConnect, p.handleAuthRequired(p.PatConnect)).Methods(http.MethodPost)
 	// Plugin APIs
 	s.HandleFunc(constants.PathCreateTasks, p.handleAuthRequired(p.checkOAuth(p.handleCreateTask))).Methods(http.MethodPost)
 	s.HandleFunc(constants.PathLinkProject, p.handleAuthRequired(p.checkOAuth(p.handleLink))).Methods(http.MethodPost)
@@ -420,7 +431,7 @@ func (p *Plugin) handleGetSubscriptions(w http.ResponseWriter, r *http.Request) 
 
 	pathParams := mux.Vars(r)
 	teamID := pathParams[constants.PathParamTeamID]
-	if !model.IsValidId(teamID) {
+	if !isValidIDFunc(teamID) {
 		p.API.LogWarn("Invalid team id")
 		http.Error(w, "Invalid team id", http.StatusBadRequest)
 		return
@@ -707,7 +718,7 @@ func (p *Plugin) handleSubscriptionNotifications(w http.ResponseWriter, r *http.
 		}
 
 		// Convert map to json string
-		jsonBytes, err := json.Marshal(body.Resource.Comment)
+		jsonBytes, err := jsonMarshalFunc(body.Resource.Comment)
 		if err != nil {
 			p.API.LogError(err.Error())
 			p.handleError(w, r, &serializers.Error{Code: http.StatusInternalServerError, Message: err.Error()})
@@ -772,14 +783,14 @@ func (p *Plugin) handleSubscriptionNotifications(w http.ResponseWriter, r *http.
 			FooterIcon: fmt.Sprintf(constants.PublicFiles, p.GetSiteURL(), constants.PluginID, constants.FileNameGitBranchIcon),
 		}
 	case constants.SubscriptionEventBuildCompleted:
-		startTime, err := time.Parse(constants.DateTimeLayout, strings.Split(body.Resource.StartTime, ".")[0])
+		startTime, err := timeParseFunc(constants.DateTimeLayout, strings.Split(body.Resource.StartTime, ".")[0])
 		if err != nil {
 			p.API.LogError(err.Error())
 			p.handleError(w, r, &serializers.Error{Code: http.StatusInternalServerError, Message: err.Error()})
 			return
 		}
 
-		finishTime, err := time.Parse(constants.DateTimeLayout, strings.Split(body.Resource.FinishTime, ".")[0])
+		finishTime, err := timeParseFunc(constants.DateTimeLayout, strings.Split(body.Resource.FinishTime, ".")[0])
 		if err != nil {
 			p.API.LogError(err.Error())
 			p.handleError(w, r, &serializers.Error{Code: http.StatusInternalServerError, Message: err.Error()})
@@ -860,7 +871,7 @@ func (p *Plugin) handleSubscriptionNotifications(w http.ResponseWriter, r *http.
 			FooterIcon: fmt.Sprintf(constants.PublicFiles, p.GetSiteURL(), constants.PluginID, constants.FileNameProjectIcon),
 		}
 	case constants.SubscriptionEventReleaseAbandoned:
-		abandonTime, err := time.Parse(constants.DateTimeLayout, strings.Split(body.Resource.Release.ModifiedOn, ".")[0])
+		abandonTime, err := timeParseFunc(constants.DateTimeLayout, strings.Split(body.Resource.Release.ModifiedOn, ".")[0])
 		if err != nil {
 			p.API.LogError(err.Error())
 			p.handleError(w, r, &serializers.Error{Code: http.StatusInternalServerError, Message: err.Error()})
@@ -1328,7 +1339,7 @@ func returnStatusWithMessage(w http.ResponseWriter, statusCode int, message stri
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(statusCode)
 	m := map[string]string{"message": message}
-	response, err := json.Marshal(m)
+	response, err := jsonMarshalFunc(m)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
@@ -1355,7 +1366,7 @@ func (p *Plugin) handleError(w http.ResponseWriter, _ *http.Request, error *seri
 	w.Header().Add("Content-Type", "application/json")
 	w.WriteHeader(error.Code)
 	message := map[string]string{constants.Error: error.Message}
-	response, err := json.Marshal(message)
+	response, err := jsonMarshalFunc(message)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
@@ -1607,7 +1618,7 @@ func (p *Plugin) handleGetSubscriptionFilterPossibleValues(w http.ResponseWriter
 
 func (p *Plugin) writeJSON(w http.ResponseWriter, v interface{}) {
 	w.Header().Set("Content-Type", "application/json")
-	b, err := json.Marshal(v)
+	b, err := jsonMarshalFunc(v)
 	if err != nil {
 		p.API.LogError("Failed to marshal JSON response", "error", err.Error())
 		w.WriteHeader(http.StatusInternalServerError)

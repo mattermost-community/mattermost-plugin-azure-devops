@@ -12,6 +12,9 @@ import (
 // postTaskPreview function returns the new post containing the preview of the work item.
 // (UI may change in the future)
 func (p *Plugin) PostTaskPreview(linkData []string, userID, channelID string) (*model.Post, string) {
+	if p.testSeams != nil && p.testSeams.postTaskPreviewFunc != nil {
+		return p.testSeams.postTaskPreviewFunc(p, linkData, userID, channelID)
+	}
 	task, _, err := p.Client.GetTask(linkData[3], linkData[7], linkData[4], userID)
 	if err != nil {
 		p.API.LogDebug("Error in getting task details from Azure", "Error", err.Error())
@@ -61,6 +64,9 @@ func (p *Plugin) PostTaskPreview(linkData []string, userID, channelID string) (*
 }
 
 func (p *Plugin) PostPullRequestPreview(linkData []string, link, userID, channelID string) (*model.Post, string) {
+	if p.testSeams != nil && p.testSeams.postPullRequestPreviewFunc != nil {
+		return p.testSeams.postPullRequestPreviewFunc(p, linkData, link, userID, channelID)
+	}
 	pullRequest, _, err := p.Client.GetPullRequest(linkData[3], linkData[8], linkData[6], userID)
 	if err != nil {
 		p.API.LogDebug("Error in getting pull request details from Azure", "Error", err.Error())
@@ -110,7 +116,10 @@ func (p *Plugin) PostPullRequestPreview(linkData []string, link, userID, channel
 	return post, ""
 }
 
-func (p *Plugin) PostBuildDetailsPreview(linkData []string, _, userID, channelID string) (*model.Post, string) {
+func (p *Plugin) PostBuildDetailsPreview(linkData []string, buildLink, userID, channelID string) (*model.Post, string) {
+	if p.testSeams != nil && p.testSeams.postBuildDetailsPreviewFunc != nil {
+		return p.testSeams.postBuildDetailsPreviewFunc(p, linkData, buildLink, userID, channelID)
+	}
 	organization := linkData[3]
 	project := linkData[4]
 	buildID := strings.Split(linkData[6], "&")[0][16:]
@@ -160,7 +169,10 @@ func (p *Plugin) PostBuildDetailsPreview(linkData []string, _, userID, channelID
 	return post, ""
 }
 
-func (p *Plugin) PostReleaseDetailsPreview(linkData []string, _, userID, channelID string) (*model.Post, string) {
+func (p *Plugin) PostReleaseDetailsPreview(linkData []string, releaseLink, userID, channelID string) (*model.Post, string) {
+	if p.testSeams != nil && p.testSeams.postReleaseDetailsPreviewFunc != nil {
+		return p.testSeams.postReleaseDetailsPreviewFunc(p, linkData, releaseLink, userID, channelID)
+	}
 	organization := linkData[3]
 	project := linkData[4]
 	releaseID := strings.Split(linkData[5], "&")[1][10:]

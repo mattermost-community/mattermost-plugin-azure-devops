@@ -3,7 +3,6 @@ module github.com/mattermost/mattermost-plugin-azure-devops
 go 1.27.5
 
 require (
-	bou.ke/monkey v1.0.2
 	github.com/golang/mock v1.6.0
 	github.com/google/uuid v1.3.0
 	github.com/gorilla/mux v1.8.0

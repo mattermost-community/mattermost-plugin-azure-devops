@@ -45,4 +45,9 @@ export const pluginApiServiceConfigs: Record<PluginApiServiceName, PluginApiServ
         method: 'POST',
         apiServiceName: 'getSubscriptionFilters',
     },
+    connectPat: {
+        path: '/pat/connect',
+        method: 'POST',
+        apiServiceName: 'connectPat',
+    },
 };

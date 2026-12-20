@@ -22,6 +22,9 @@ func (s *Store) StoreAzureDevopsUserDetailsWithMattermostUserID(user *serializer
 }
 
 func (s *Store) LoadAzureDevopsUserIDFromMattermostUser(mattermostUserID string) (string, error) {
+	if s.testSeams != nil && s.testSeams.loadAzureDevopsUserIDFunc != nil {
+		return s.testSeams.loadAzureDevopsUserIDFunc(mattermostUserID)
+	}
 	azureDevopsUserID, err := s.Load(GetOAuthKey(mattermostUserID))
 	if err != nil {
 		return "", err

@@ -117,6 +117,16 @@ const (
 	Bearer        = "Bearer"
 	Authorization = "Authorization"
 
+	// Authentication types
+	AuthTypeOAuth = "oauth"
+	AuthTypePAT   = "pat"
+
+	// PAT messages
+	ErrMsgPATRequired      = "personal access token is required"
+	ErrMsgPATInvalid       = "invalid personal access token"
+	ErrMsgPATConnectFailed = "failed to connect with personal access token"
+	MsgPATConnected        = "your Azure DevOps account has been connected using a personal access token"
+
 	GetTasksID  = "/%s/_apis/wit/wiql"
 	GetTasks    = "/%s/_apis/wit/workitems"
 	PublicFiles = "%s/plugins/%s/public/assets/%s"

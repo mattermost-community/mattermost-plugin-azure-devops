@@ -1,20 +1,16 @@
 package store
 
 import (
-	"encoding/json"
-	"reflect"
+	"errors"
 	"testing"
 
-	"bou.ke/monkey"
-	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
 
 	"github.com/mattermost/mattermost-plugin-azure-devops/server/serializers"
 )
 
 func TestEnsure(t *testing.T) {
-	defer monkey.UnpatchAll()
-	s := Store{}
+	s := &Store{testSeams: &storeTestSeams{}}
 	for _, testCase := range []struct {
 		description string
 		loadError   error
@@ -34,12 +30,12 @@ func TestEnsure(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(&s), "Load", func(*Store, string) ([]byte, error) {
+			s.testSeams.loadFunc = func(string) ([]byte, error) {
 				return []byte{}, testCase.loadError
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&s), "Store", func(*Store, string, []byte) error {
+			}
+			s.testSeams.storeFunc = func(string, []byte) error {
 				return testCase.storeError
-			})
+			}
 
 			resp, err := s.Ensure("mockKey", []byte("mockData"))
 
@@ -56,8 +52,10 @@ func TestEnsure(t *testing.T) {
 }
 
 func TestLoadJSON(t *testing.T) {
-	defer monkey.UnpatchAll()
-	s := Store{}
+	origUnmarshal := jsonUnmarshalFunc
+	defer func() { jsonUnmarshalFunc = origUnmarshal }()
+
+	s := &Store{testSeams: &storeTestSeams{}}
 	for _, testCase := range []struct {
 		description string
 		data        []byte
@@ -77,12 +75,12 @@ func TestLoadJSON(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(&s), "Load", func(*Store, string) ([]byte, error) {
+			s.testSeams.loadFunc = func(string) ([]byte, error) {
 				return testCase.data, testCase.loadError
-			})
-			monkey.Patch(json.Unmarshal, func([]byte, interface{}) error {
+			}
+			jsonUnmarshalFunc = func([]byte, interface{}) error {
 				return nil
-			})
+			}
 
 			user := &serializers.User{}
 			err := s.LoadJSON("mockKey", user)
@@ -98,8 +96,10 @@ func TestLoadJSON(t *testing.T) {
 }
 
 func TestStoreJSON(t *testing.T) {
-	defer monkey.UnpatchAll()
-	s := Store{}
+	origMarshal := jsonMarshalFunc
+	defer func() { jsonMarshalFunc = origMarshal }()
+
+	s := &Store{testSeams: &storeTestSeams{}}
 	for _, testCase := range []struct {
 		description  string
 		storeError   error
@@ -118,12 +118,12 @@ func TestStoreJSON(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(&s), "Store", func(*Store, string, []byte) error {
+			s.testSeams.storeFunc = func(string, []byte) error {
 				return testCase.storeError
-			})
-			monkey.Patch(json.Marshal, func(interface{}) ([]byte, error) {
+			}
+			jsonMarshalFunc = func(interface{}) ([]byte, error) {
 				return []byte{}, testCase.marshalError
-			})
+			}
 
 			user := &serializers.User{}
 			err := s.StoreJSON("mockKey", user)

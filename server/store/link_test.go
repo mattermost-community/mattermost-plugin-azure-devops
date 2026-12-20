@@ -1,19 +1,15 @@
 package store
 
 import (
-	"encoding/json"
-	"reflect"
+	"errors"
 	"testing"
 
-	"bou.ke/monkey"
-	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
 
 	"github.com/mattermost/mattermost-plugin-azure-devops/server/serializers"
 )
 
 func TestNewProjectList(t *testing.T) {
-	defer monkey.UnpatchAll()
 	for _, testCase := range []struct {
 		description string
 	}{
@@ -29,7 +25,13 @@ func TestNewProjectList(t *testing.T) {
 }
 
 func TestStoreProjectAtomicModify(t *testing.T) {
-	defer monkey.UnpatchAll()
+	origProjectListFromJSON := projectListFromJSONFunc
+	origMarshal := jsonMarshalFunc
+	defer func() {
+		projectListFromJSONFunc = origProjectListFromJSON
+		jsonMarshalFunc = origMarshal
+	}()
+
 	projectList := NewProjectList()
 	projectList.AddProject("mockMattermostUserId", &serializers.ProjectDetails{
 		OrganizationName: "mockOrganization",
@@ -54,12 +56,12 @@ func TestStoreProjectAtomicModify(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.Patch(ProjectListFromJSON, func([]byte) (*ProjectList, error) {
+			projectListFromJSONFunc = func([]byte) (*ProjectList, error) {
 				return projectList, testCase.projectListFromJSON
-			})
-			monkey.Patch(json.Marshal, func(interface{}) ([]byte, error) {
+			}
+			jsonMarshalFunc = func(interface{}) ([]byte, error) {
 				return []byte{}, testCase.marshalError
-			})
+			}
 			resp, err := storeProjectAtomicModify(&serializers.ProjectDetails{}, []byte{})
 
 			if testCase.marshalError != nil || testCase.projectListFromJSON != nil {
@@ -75,8 +77,14 @@ func TestStoreProjectAtomicModify(t *testing.T) {
 }
 
 func TestStoreProject(t *testing.T) {
-	defer monkey.UnpatchAll()
-	s := Store{}
+	origGetProjectListMapKey := getProjectListMapKeyFunc
+	origProjectListFromJSON := projectListFromJSONFunc
+	defer func() {
+		getProjectListMapKeyFunc = origGetProjectListMapKey
+		projectListFromJSONFunc = origProjectListFromJSON
+	}()
+
+	s := &Store{testSeams: &storeTestSeams{}}
 	for _, testCase := range []struct {
 		description string
 		err         error
@@ -90,15 +98,15 @@ func TestStoreProject(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.Patch(GetProjectListMapKey, func() string {
+			getProjectListMapKeyFunc = func() string {
 				return "mockProjectKey"
-			})
-			monkey.Patch(ProjectListFromJSON, func([]byte) (*ProjectList, error) {
+			}
+			projectListFromJSONFunc = func([]byte) (*ProjectList, error) {
 				return &ProjectList{}, nil
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&s), "AtomicModify", func(*Store, string, func([]byte) ([]byte, error)) error {
+			}
+			s.testSeams.atomicModifyFunc = func(string, func([]byte) ([]byte, error)) error {
 				return testCase.err
-			})
+			}
 
 			err := s.StoreProject(&serializers.ProjectDetails{})
 
@@ -113,7 +121,9 @@ func TestStoreProject(t *testing.T) {
 }
 
 func TestAddProject(t *testing.T) {
-	defer monkey.UnpatchAll()
+	origGetProjectKey := getProjectKeyFunc
+	defer func() { getProjectKeyFunc = origGetProjectKey }()
+
 	projectList := NewProjectList()
 	for _, testCase := range []struct {
 		description string
@@ -123,9 +133,9 @@ func TestAddProject(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.Patch(GetProjectKey, func(string, string) string {
+			getProjectKeyFunc = func(string, string) string {
 				return "mockMattermostUserID"
-			})
+			}
 
 			projectList.AddProject("mockMattermostUserId", &serializers.ProjectDetails{
 				OrganizationName: "mockOrganization",
@@ -137,8 +147,14 @@ func TestAddProject(t *testing.T) {
 }
 
 func TestGetProjects(t *testing.T) {
-	defer monkey.UnpatchAll()
-	s := Store{}
+	origGetProjectListMapKey := getProjectListMapKeyFunc
+	origProjectListFromJSON := projectListFromJSONFunc
+	defer func() {
+		getProjectListMapKeyFunc = origGetProjectListMapKey
+		projectListFromJSONFunc = origProjectListFromJSON
+	}()
+
+	s := &Store{testSeams: &storeTestSeams{}}
 	for _, testCase := range []struct {
 		description      string
 		err              error
@@ -157,15 +173,15 @@ func TestGetProjects(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.Patch(GetProjectListMapKey, func() string {
+			getProjectListMapKeyFunc = func() string {
 				return "mockMattermostUserID"
-			})
-			monkey.Patch(ProjectListFromJSON, func([]byte) (*ProjectList, error) {
+			}
+			projectListFromJSONFunc = func([]byte) (*ProjectList, error) {
 				return &ProjectList{}, testCase.projectListError
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&s), "Load", func(*Store, string) ([]byte, error) {
+			}
+			s.testSeams.loadFunc = func(string) ([]byte, error) {
 				return []byte("mockState"), testCase.err
-			})
+			}
 
 			projectList, err := s.GetProject()
 
@@ -182,8 +198,7 @@ func TestGetProjects(t *testing.T) {
 }
 
 func TestGetAllProjects(t *testing.T) {
-	defer monkey.UnpatchAll()
-	s := Store{}
+	s := &Store{testSeams: &storeTestSeams{}}
 	for _, testCase := range []struct {
 		description string
 		err         error
@@ -197,9 +212,9 @@ func TestGetAllProjects(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(&s), "GetProject", func(*Store) (*ProjectList, error) {
+			s.testSeams.getProjectFunc = func() (*ProjectList, error) {
 				return &ProjectList{}, testCase.err
-			})
+			}
 
 			projectList, err := s.GetAllProjects("mockMattermostUserID")
 
@@ -215,7 +230,17 @@ func TestGetAllProjects(t *testing.T) {
 }
 
 func TestDeleteProjectAtomicModify(t *testing.T) {
-	defer monkey.UnpatchAll()
+	origProjectListFromJSON := projectListFromJSONFunc
+	origMarshal := jsonMarshalFunc
+	origGetProjectKey := getProjectKeyFunc
+	origGetProjectListMapKey := getProjectListMapKeyFunc
+	defer func() {
+		projectListFromJSONFunc = origProjectListFromJSON
+		jsonMarshalFunc = origMarshal
+		getProjectKeyFunc = origGetProjectKey
+		getProjectListMapKeyFunc = origGetProjectListMapKey
+	}()
+
 	projectList := NewProjectList()
 	projectList.AddProject("mockMattermostUserId", &serializers.ProjectDetails{
 		OrganizationName: "mockOrganization",
@@ -240,18 +265,18 @@ func TestDeleteProjectAtomicModify(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.Patch(GetProjectKey, func(string, string) string {
+			getProjectKeyFunc = func(string, string) string {
 				return "mockProjectKey"
-			})
-			monkey.Patch(GetProjectListMapKey, func() string {
+			}
+			getProjectListMapKeyFunc = func() string {
 				return "mockMattermostUserID"
-			})
-			monkey.Patch(ProjectListFromJSON, func([]byte) (*ProjectList, error) {
+			}
+			projectListFromJSONFunc = func([]byte) (*ProjectList, error) {
 				return projectList, testCase.projectListFromJSON
-			})
-			monkey.Patch(json.Marshal, func(interface{}) ([]byte, error) {
+			}
+			jsonMarshalFunc = func(interface{}) ([]byte, error) {
 				return []byte{}, testCase.marshalError
-			})
+			}
 			resp, err := deleteProjectAtomicModify(&serializers.ProjectDetails{}, []byte{})
 
 			if testCase.marshalError != nil || testCase.projectListFromJSON != nil {
@@ -267,8 +292,10 @@ func TestDeleteProjectAtomicModify(t *testing.T) {
 }
 
 func TestDeleteProject(t *testing.T) {
-	defer monkey.UnpatchAll()
-	s := Store{}
+	origGetProjectListMapKey := getProjectListMapKeyFunc
+	defer func() { getProjectListMapKeyFunc = origGetProjectListMapKey }()
+
+	s := &Store{testSeams: &storeTestSeams{}}
 	for _, testCase := range []struct {
 		description string
 		err         error
@@ -282,12 +309,12 @@ func TestDeleteProject(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.Patch(GetProjectListMapKey, func() string {
+			getProjectListMapKeyFunc = func() string {
 				return "mockProjectKey"
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&s), "AtomicModify", func(*Store, string, func([]byte) ([]byte, error)) error {
+			}
+			s.testSeams.atomicModifyFunc = func(string, func([]byte) ([]byte, error)) error {
 				return testCase.err
-			})
+			}
 
 			err := s.DeleteProject(&serializers.ProjectDetails{})
 
@@ -302,7 +329,6 @@ func TestDeleteProject(t *testing.T) {
 }
 
 func TestDeleteProjectByKey(t *testing.T) {
-	defer monkey.UnpatchAll()
 	projectList := NewProjectList()
 	projectList.AddProject("mockMattermostUserId", &serializers.ProjectDetails{
 		ProjectID: "mockProjectID",
@@ -321,7 +347,9 @@ func TestDeleteProjectByKey(t *testing.T) {
 }
 
 func TestProjectListFromJSON(t *testing.T) {
-	defer monkey.UnpatchAll()
+	origUnmarshal := jsonUnmarshalFunc
+	defer func() { jsonUnmarshalFunc = origUnmarshal }()
+
 	for _, testCase := range []struct {
 		description string
 		bytes       []byte
@@ -338,9 +366,9 @@ func TestProjectListFromJSON(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.Patch(json.Unmarshal, func([]byte, interface{}) error {
+			jsonUnmarshalFunc = func([]byte, interface{}) error {
 				return testCase.err
-			})
+			}
 
 			resp, err := ProjectListFromJSON(testCase.bytes)
 

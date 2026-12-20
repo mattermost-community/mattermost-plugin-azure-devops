@@ -52,6 +52,7 @@ import {
     runStateIdOptions,
     runResultIdOptions,
     subscriptionFiltersNameForPipelines,
+    patConnectModalFields,
 } from './form';
 import {pluginApiServiceConfigs} from './apiService';
 import {error} from './messages';
@@ -107,6 +108,7 @@ export default {
         subscriptionFiltersNameForPipelines,
         runStateIdOptions,
         runResultIdOptions,
+        patConnectModalFields,
     },
     messages: {
         error,

@@ -6,10 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"reflect"
 	"testing"
 
-	"bou.ke/monkey"
 	"github.com/mattermost/mattermost-server/v5/model"
 	"github.com/mattermost/mattermost-server/v5/plugin/plugintest"
 	"github.com/stretchr/testify/assert"
@@ -20,7 +18,6 @@ import (
 )
 
 func TestClientGenerateOAuthToken(t *testing.T) {
-	defer monkey.UnpatchAll()
 	mockAPI := &plugintest.API{}
 	p := setupTestPlugin(mockAPI)
 
@@ -40,9 +37,9 @@ func TestClientGenerateOAuthToken(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(&client{}), "Call", func(_ *client, basePath, method, path, contentType, mattermostUserID string, inBody io.Reader, out interface{}, formValues url.Values) (responseData []byte, statusCode int, err error) {
+			p.Client.(*client).testSeams.callFunc = func(_ *client, _ string, _ string, _ string, _ string, _ string, _ io.Reader, _ interface{}, _ url.Values) ([]byte, int, error) {
 				return nil, testCase.statusCode, testCase.err
-			})
+			}
 
 			_, statusCode, err := p.Client.GenerateOAuthToken(mockAPI.TestData().URLValues())
 
@@ -58,7 +55,6 @@ func TestClientGenerateOAuthToken(t *testing.T) {
 }
 
 func TestCreateTask(t *testing.T) {
-	defer monkey.UnpatchAll()
 	mockAPI := &plugintest.API{}
 	p := setupTestPlugin(mockAPI)
 	for _, testCase := range []struct {
@@ -77,9 +73,9 @@ func TestCreateTask(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(&client{}), "Call", func(_ *client, basePath, method, path, contentType, mattermostUserID string, inBody io.Reader, out interface{}, formValues url.Values) (responseData []byte, statusCode int, err error) {
+			p.Client.(*client).testSeams.callFunc = func(_ *client, _ string, _ string, _ string, _ string, _ string, _ io.Reader, _ interface{}, _ url.Values) ([]byte, int, error) {
 				return nil, testCase.statusCode, testCase.err
-			})
+			}
 
 			_, statusCode, err := p.Client.CreateTask(&serializers.CreateTaskRequestPayload{
 				Fields: serializers.CreateTaskFieldValue{
@@ -100,7 +96,6 @@ func TestCreateTask(t *testing.T) {
 }
 
 func TestGetTask(t *testing.T) {
-	defer monkey.UnpatchAll()
 	mockAPI := &plugintest.API{}
 	p := setupTestPlugin(mockAPI)
 	for _, testCase := range []struct {
@@ -119,9 +114,9 @@ func TestGetTask(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(&client{}), "Call", func(_ *client, basePath, method, path, contentType, mattermostUserID string, inBody io.Reader, out interface{}, formValues url.Values) (responseData []byte, statusCode int, err error) {
+			p.Client.(*client).testSeams.callFunc = func(_ *client, _ string, _ string, _ string, _ string, _ string, _ io.Reader, _ interface{}, _ url.Values) ([]byte, int, error) {
 				return nil, testCase.statusCode, testCase.err
-			})
+			}
 
 			_, statusCode, err := p.Client.GetTask(testutils.MockOrganization, "mockTaskID", testutils.MockProjectName, testutils.MockMattermostUserID)
 
@@ -137,7 +132,6 @@ func TestGetTask(t *testing.T) {
 }
 
 func TestGetReleaseDetails(t *testing.T) {
-	defer monkey.UnpatchAll()
 	mockAPI := &plugintest.API{}
 	p := setupTestPlugin(mockAPI)
 	for _, testCase := range []struct {
@@ -158,9 +152,9 @@ func TestGetReleaseDetails(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(&client{}), "Call", func(_ *client, basePath, method, path, contentType, mattermostUserID string, inBody io.Reader, out interface{}, formValues url.Values) (responseData []byte, statusCode int, err error) {
+			p.Client.(*client).testSeams.callFunc = func(_ *client, _ string, _ string, _ string, _ string, _ string, _ io.Reader, _ interface{}, _ url.Values) ([]byte, int, error) {
 				return nil, testCase.statusCode, testCase.err
-			})
+			}
 
 			_, statusCode, err := p.Client.GetReleaseDetails(testutils.MockOrganization, testutils.MockProjectName, "mockReleaseID", testutils.MockMattermostUserID)
 
@@ -175,7 +169,6 @@ func TestGetReleaseDetails(t *testing.T) {
 }
 
 func TestGetPullRequest(t *testing.T) {
-	defer monkey.UnpatchAll()
 	mockAPI := &plugintest.API{}
 	p := setupTestPlugin(mockAPI)
 	for _, testCase := range []struct {
@@ -194,9 +187,9 @@ func TestGetPullRequest(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(&client{}), "Call", func(_ *client, basePath, method, path, contentType, mattermostUserID string, inBody io.Reader, out interface{}, formValues url.Values) (responseData []byte, statusCode int, err error) {
+			p.Client.(*client).testSeams.callFunc = func(_ *client, _ string, _ string, _ string, _ string, _ string, _ io.Reader, _ interface{}, _ url.Values) ([]byte, int, error) {
 				return nil, testCase.statusCode, testCase.err
-			})
+			}
 
 			_, statusCode, err := p.Client.GetPullRequest(testutils.MockOrganization, "mockPullRequestID", testutils.MockProjectName, testutils.MockMattermostUserID)
 
@@ -212,7 +205,6 @@ func TestGetPullRequest(t *testing.T) {
 }
 
 func TestGetBuildDetails(t *testing.T) {
-	defer monkey.UnpatchAll()
 	mockAPI := &plugintest.API{}
 	p := setupTestPlugin(mockAPI)
 	for _, testCase := range []struct {
@@ -233,9 +225,9 @@ func TestGetBuildDetails(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(&client{}), "Call", func(_ *client, basePath, method, path, contentType, mattermostUserID string, inBody io.Reader, out interface{}, formValues url.Values) (responseData []byte, statusCode int, err error) {
+			p.Client.(*client).testSeams.callFunc = func(_ *client, _ string, _ string, _ string, _ string, _ string, _ io.Reader, _ interface{}, _ url.Values) ([]byte, int, error) {
 				return nil, testCase.statusCode, testCase.err
-			})
+			}
 
 			_, statusCode, err := p.Client.GetBuildDetails(testutils.MockOrganization, testutils.MockProjectName, "mockBuildID", testutils.MockMattermostUserID)
 
@@ -251,7 +243,6 @@ func TestGetBuildDetails(t *testing.T) {
 }
 
 func TestLink(t *testing.T) {
-	defer monkey.UnpatchAll()
 	mockAPI := &plugintest.API{}
 	p := setupTestPlugin(mockAPI)
 	for _, testCase := range []struct {
@@ -270,9 +261,9 @@ func TestLink(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(&client{}), "Call", func(_ *client, basePath, method, path, contentType, mattermostUserID string, inBody io.Reader, out interface{}, formValues url.Values) (responseData []byte, statusCode int, err error) {
+			p.Client.(*client).testSeams.callFunc = func(_ *client, _ string, _ string, _ string, _ string, _ string, _ io.Reader, _ interface{}, _ url.Values) ([]byte, int, error) {
 				return nil, testCase.statusCode, testCase.err
-			})
+			}
 
 			_, statusCode, err := p.Client.Link(&serializers.LinkRequestPayload{}, testutils.MockMattermostUserID)
 
@@ -288,7 +279,6 @@ func TestLink(t *testing.T) {
 }
 
 func TestCreateSubscription(t *testing.T) {
-	defer monkey.UnpatchAll()
 	mockAPI := &plugintest.API{}
 	p := setupTestPlugin(mockAPI)
 	for _, testCase := range []struct {
@@ -307,9 +297,9 @@ func TestCreateSubscription(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(&client{}), "Call", func(_ *client, basePath, method, path, contentType, mattermostUserID string, inBody io.Reader, out interface{}, formValues url.Values) (responseData []byte, statusCode int, err error) {
+			p.Client.(*client).testSeams.callFunc = func(_ *client, _ string, _ string, _ string, _ string, _ string, _ io.Reader, _ interface{}, _ url.Values) ([]byte, int, error) {
 				return nil, testCase.statusCode, testCase.err
-			})
+			}
 
 			_, statusCode, err := p.Client.CreateSubscription(&serializers.CreateSubscriptionRequestPayload{}, &serializers.ProjectDetails{}, testutils.MockChannelID, "mockPluginURL", testutils.MockMattermostUserID, "mockUUID")
 
@@ -325,7 +315,6 @@ func TestCreateSubscription(t *testing.T) {
 }
 
 func TestDeleteSubscription(t *testing.T) {
-	defer monkey.UnpatchAll()
 	mockAPI := &plugintest.API{}
 	p := setupTestPlugin(mockAPI)
 	for _, testCase := range []struct {
@@ -344,9 +333,9 @@ func TestDeleteSubscription(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(&client{}), "Call", func(_ *client, basePath, method, path, contentType, mattermostUserID string, inBody io.Reader, out interface{}, formValues url.Values) (responseData []byte, statusCode int, err error) {
+			p.Client.(*client).testSeams.callFunc = func(_ *client, _ string, _ string, _ string, _ string, _ string, _ io.Reader, _ interface{}, _ url.Values) ([]byte, int, error) {
 				return nil, testCase.statusCode, testCase.err
-			})
+			}
 
 			statusCode, err := p.Client.DeleteSubscription(testutils.MockOrganization, testutils.MockSubscriptionID, testutils.MockMattermostUserID)
 
@@ -362,7 +351,6 @@ func TestDeleteSubscription(t *testing.T) {
 }
 
 func TestOpenDialogRequest(t *testing.T) {
-	defer monkey.UnpatchAll()
 	mockAPI := &plugintest.API{}
 	p := setupTestPlugin(mockAPI)
 	for _, testCase := range []struct {
@@ -381,9 +369,9 @@ func TestOpenDialogRequest(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(&client{}), "Call", func(_ *client, basePath, method, path, contentType, mattermostUserID string, inBody io.Reader, out interface{}, formValues url.Values) (responseData []byte, statusCode int, err error) {
+			p.Client.(*client).testSeams.callFunc = func(_ *client, _ string, _ string, _ string, _ string, _ string, _ io.Reader, _ interface{}, _ url.Values) ([]byte, int, error) {
 				return nil, testCase.statusCode, testCase.err
-			})
+			}
 
 			statusCode, err := p.Client.OpenDialogRequest(&model.OpenDialogRequest{}, testutils.MockMattermostUserID)
 
@@ -409,18 +397,19 @@ func TestCall(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(p), "AddAuthorization", func(_ *Plugin, _ *http.Request, _ string) error {
+			p.testSeams.addAuthorizationFunc = func(_ *Plugin, _ *http.Request, _ string) error {
 				return nil
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(p), "IsAccessTokenExpired", func(_ *Plugin, _ string) (bool, string) {
+			}
+			p.testSeams.isAccessTokenExpiredFunc = func(_ *Plugin, _ string) (bool, string) {
 				return false, ""
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(p), "RefreshOAuthToken", func(_ *Plugin, _ string, _ string) error {
+			}
+			p.testSeams.refreshOAuthTokenFunc = func(_ *Plugin, _ string, _ string) error {
 				return nil
-			})
+			}
 			client := &client{
 				plugin:     p,
 				httpClient: &http.Client{},
+				testSeams:  &clientTestSeams{},
 			}
 
 			_, _, err := client.Call("mockBasePath", "mockMethod", "mockPath", "mockContentType", testutils.MockMattermostUserID, nil, nil, url.Values{})
@@ -430,7 +419,6 @@ func TestCall(t *testing.T) {
 }
 
 func TestUpdatePipelineRunApprovalRequest(t *testing.T) {
-	defer monkey.UnpatchAll()
 	p := setupTestPlugin(&plugintest.API{})
 	for _, testCase := range []struct {
 		description string
@@ -448,9 +436,9 @@ func TestUpdatePipelineRunApprovalRequest(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(&client{}), "Call", func(_ *client, basePath, method, path, contentType, mattermostUserID string, inBody io.Reader, out interface{}, formValues url.Values) (responseData []byte, statusCode int, err error) {
+			p.Client.(*client).testSeams.callFunc = func(_ *client, _ string, _ string, _ string, _ string, _ string, _ io.Reader, _ interface{}, _ url.Values) ([]byte, int, error) {
 				return nil, testCase.statusCode, testCase.err
-			})
+			}
 
 			_, statusCode, err := p.Client.UpdatePipelineRunApprovalRequest([]*serializers.PipelineApproveRequest{}, testutils.MockProjectID, testutils.MockMattermostUserID, testutils.MockApproverID)
 
@@ -466,7 +454,6 @@ func TestUpdatePipelineRunApprovalRequest(t *testing.T) {
 }
 
 func TestGetRunApprovalDetails(t *testing.T) {
-	defer monkey.UnpatchAll()
 	p := setupTestPlugin(&plugintest.API{})
 	for _, testCase := range []struct {
 		description string
@@ -484,9 +471,9 @@ func TestGetRunApprovalDetails(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(&client{}), "Call", func(_ *client, basePath, method, path, contentType, mattermostUserID string, inBody io.Reader, out interface{}, formValues url.Values) (responseData []byte, statusCode int, err error) {
+			p.Client.(*client).testSeams.callFunc = func(_ *client, _ string, _ string, _ string, _ string, _ string, _ io.Reader, _ interface{}, _ url.Values) ([]byte, int, error) {
 				return nil, testCase.statusCode, testCase.err
-			})
+			}
 
 			_, statusCode, err := p.Client.GetRunApprovalDetails(testutils.MockOrganization, testutils.MockProjectID, testutils.MockMattermostUserID, testutils.MockApproverID)
 
@@ -502,7 +489,6 @@ func TestGetRunApprovalDetails(t *testing.T) {
 }
 
 func TestUpdatePipelineApprovalRequest(t *testing.T) {
-	defer monkey.UnpatchAll()
 	p := setupTestPlugin(&plugintest.API{})
 	for _, testCase := range []struct {
 		description string
@@ -520,9 +506,9 @@ func TestUpdatePipelineApprovalRequest(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(&client{}), "Call", func(_ *client, basePath, method, path, contentType, mattermostUserID string, inBody io.Reader, out interface{}, formValues url.Values) (responseData []byte, statusCode int, err error) {
+			p.Client.(*client).testSeams.callFunc = func(_ *client, _ string, _ string, _ string, _ string, _ string, _ io.Reader, _ interface{}, _ url.Values) ([]byte, int, error) {
 				return nil, testCase.statusCode, testCase.err
-			})
+			}
 
 			statusCode, err := p.Client.UpdatePipelineApprovalRequest(&serializers.PipelineApproveRequest{}, testutils.MockOrganization, testutils.MockProjectID, testutils.MockMattermostUserID, 1234)
 
@@ -538,7 +524,6 @@ func TestUpdatePipelineApprovalRequest(t *testing.T) {
 }
 
 func TestGetApprovalDetails(t *testing.T) {
-	defer monkey.UnpatchAll()
 	p := setupTestPlugin(&plugintest.API{})
 	for _, testCase := range []struct {
 		description string
@@ -556,9 +541,9 @@ func TestGetApprovalDetails(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(&client{}), "Call", func(_ *client, basePath, method, path, contentType, mattermostUserID string, inBody io.Reader, out interface{}, formValues url.Values) (responseData []byte, statusCode int, err error) {
+			p.Client.(*client).testSeams.callFunc = func(_ *client, _ string, _ string, _ string, _ string, _ string, _ io.Reader, _ interface{}, _ url.Values) ([]byte, int, error) {
 				return nil, testCase.statusCode, testCase.err
-			})
+			}
 
 			_, statusCode, err := p.Client.GetApprovalDetails(testutils.MockOrganization, testutils.MockProjectID, testutils.MockMattermostUserID, 1234)
 
@@ -574,7 +559,6 @@ func TestGetApprovalDetails(t *testing.T) {
 }
 
 func TestGetSubscriptionFilterPossibleValues(t *testing.T) {
-	defer monkey.UnpatchAll()
 	p := setupTestPlugin(&plugintest.API{})
 	for _, testCase := range []struct {
 		description          string
@@ -602,9 +586,9 @@ func TestGetSubscriptionFilterPossibleValues(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(&client{}), "Call", func(_ *client, basePath, method, path, contentType, mattermostUserID string, inBody io.Reader, out interface{}, formValues url.Values) (responseData []byte, statusCode int, err error) {
+			p.Client.(*client).testSeams.callFunc = func(_ *client, _ string, _ string, _ string, _ string, _ string, _ io.Reader, _ interface{}, _ url.Values) ([]byte, int, error) {
 				return nil, testCase.statusCode, testCase.err
-			})
+			}
 
 			_, statusCode, err := p.Client.GetSubscriptionFilterPossibleValues(testCase.request, testutils.MockMattermostUserID)
 
@@ -650,6 +634,7 @@ func TestMakeHTTPRequest(t *testing.T) {
 			client := &client{
 				plugin:     p,
 				httpClient: server.Client(),
+				testSeams:  &clientTestSeams{},
 			}
 
 			req := httptest.NewRequest(http.MethodGet, server.URL, nil)
@@ -668,6 +653,7 @@ func TestMakeHTTPRequest(t *testing.T) {
 func setupTestPlugin(api *plugintest.API) *Plugin {
 	p := Plugin{}
 	p.API = api
+	p.testSeams = &pluginTestSeams{}
 	c := InitClient(&p)
 	p.Client = c
 	return &p

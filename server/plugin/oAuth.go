@@ -1,10 +1,10 @@
 package plugin
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -38,6 +38,9 @@ func (p *Plugin) OAuthConfig() *OAuthConfig {
 
 // GenerateOAuthConnectURL generates URL for Azure OAuth authorization
 func (p *Plugin) GenerateOAuthConnectURL(mattermostUserID string) string {
+	if p.testSeams != nil && p.testSeams.generateOAuthConnectURLFunc != nil {
+		return p.testSeams.generateOAuthConnectURLFunc(p, mattermostUserID)
+	}
 	oAuthConfig := p.OAuthConfig()
 
 	oAuthState := fmt.Sprintf("%s_%s", model.NewId()[0:15], mattermostUserID)
@@ -119,6 +122,9 @@ func (p *Plugin) OAuthComplete(w http.ResponseWriter, r *http.Request) {
 
 // GenerateOAuthToken generates OAuth token after successful authorization
 func (p *Plugin) GenerateOAuthToken(code, state, authenticatedMattermostUserID string) error {
+	if p.testSeams != nil && p.testSeams.generateOAuthTokenFunc != nil {
+		return p.testSeams.generateOAuthTokenFunc(p, code, state, authenticatedMattermostUserID)
+	}
 	mattermostUserID := strings.Split(state, "_")[1]
 
 	if mattermostUserID != authenticatedMattermostUserID {
@@ -156,6 +162,9 @@ func (p *Plugin) GenerateOAuthToken(code, state, authenticatedMattermostUserID s
 
 // RefreshOAuthToken refreshes OAuth token
 func (p *Plugin) RefreshOAuthToken(mattermostUserID, refreshToken string) error {
+	if p.testSeams != nil && p.testSeams.refreshOAuthTokenFunc != nil {
+		return p.testSeams.refreshOAuthTokenFunc(p, mattermostUserID, refreshToken)
+	}
 	decodedRefreshToken, err := p.Decode(refreshToken)
 	if err != nil {
 		if _, DMErr := p.DM(mattermostUserID, constants.GenericErrorMessage, false); DMErr != nil {
@@ -185,6 +194,9 @@ func (p *Plugin) RefreshOAuthToken(mattermostUserID, refreshToken string) error 
 
 // GenerateAndStoreOAuthToken generates and stores OAuth token
 func (p *Plugin) GenerateAndStoreOAuthToken(mattermostUserID string, oauthTokenFormValues url.Values, isTokenRefreshRequest bool) error {
+	if p.testSeams != nil && p.testSeams.generateAndStoreOAuthTokenFunc != nil {
+		return p.testSeams.generateAndStoreOAuthTokenFunc(p, mattermostUserID, oauthTokenFormValues, isTokenRefreshRequest)
+	}
 	successResponse, _, err := p.Client.GenerateOAuthToken(oauthTokenFormValues)
 	if err != nil {
 		if _, DMErr := p.DM(mattermostUserID, constants.GenericErrorMessage, false); DMErr != nil {
@@ -227,7 +239,7 @@ func (p *Plugin) GenerateAndStoreOAuthToken(mattermostUserID string, oauthTokenF
 		return err
 	}
 
-	tokenExpiryDurationInSeconds, err := strconv.Atoi(successResponse.ExpiresIn)
+	tokenExpiryDurationInSeconds, err := strconvAtoiFunc(successResponse.ExpiresIn)
 	if err != nil {
 		if _, DMErr := p.DM(mattermostUserID, constants.GenericErrorMessage, false); DMErr != nil {
 			return DMErr
@@ -250,8 +262,100 @@ func (p *Plugin) GenerateAndStoreOAuthToken(mattermostUserID string, oauthTokenF
 	return nil
 }
 
+// GenerateAndStorePatToken validates and stores a PAT for a user
+func (p *Plugin) GenerateAndStorePatToken(mattermostUserID, pat string) error {
+	if p.testSeams != nil && p.testSeams.generateAndStorePatTokenFunc != nil {
+		return p.testSeams.generateAndStorePatTokenFunc(p, mattermostUserID, pat)
+	}
+
+	// Validate the PAT by fetching the user profile
+	userProfile, _, err := p.Client.GetUserProfile(constants.CurrentAzureDevopsUserProfileID, pat)
+	if err != nil {
+		if _, DMErr := p.DM(mattermostUserID, constants.ErrMsgPATInvalid, false); DMErr != nil {
+			return DMErr
+		}
+		return errors.Wrap(err, "invalid personal access token")
+	}
+
+	azureDevopsUser, err := p.Store.LoadAzureDevopsUserDetails(userProfile.ID)
+	if err != nil {
+		if _, DMErr := p.DM(mattermostUserID, constants.GenericErrorMessage, false); DMErr != nil {
+			return DMErr
+		}
+		return errors.Wrap(err, "failed to get the user details")
+	}
+
+	if azureDevopsUser.AccessToken != "" {
+		if _, DMErr := p.DM(mattermostUserID, fmt.Sprintf(constants.ErrorMessageAzureDevopsAccountAlreadyConnected, userProfile.Email), false); DMErr != nil {
+			return errors.Wrap(err, "failed to DM user")
+		}
+		return fmt.Errorf(constants.ErrorMessageAzureDevopsAccountAlreadyConnected, userProfile.Email)
+	}
+
+	encryptedPAT, err := p.Encrypt([]byte(pat), []byte(p.getConfiguration().EncryptionSecret))
+	if err != nil {
+		return err
+	}
+
+	user := serializers.User{
+		MattermostUserID: mattermostUserID,
+		AccessToken:      p.Encode(encryptedPAT),
+		AuthType:         serializers.AuthTypePAT,
+		UserProfile:      *userProfile,
+	}
+
+	if err := p.Store.StoreAzureDevopsUserDetailsWithMattermostUserID(&user); err != nil {
+		return err
+	}
+
+	// Publish connect event and send DM
+	p.API.PublishWebSocketEvent(constants.WSEventConnect, nil, &model.WebsocketBroadcast{UserId: mattermostUserID})
+	if _, dmErr := p.DM(mattermostUserID, constants.MsgPATConnected, false); dmErr != nil {
+		p.API.LogError("failed to send DM", "Error", dmErr.Error())
+	}
+
+	return nil
+}
+
+// PatConnect handles PAT-based authentication
+func (p *Plugin) PatConnect(w http.ResponseWriter, r *http.Request) {
+	mattermostUserID := r.Header.Get(constants.HeaderMattermostUserID)
+	if mattermostUserID == "" {
+		http.Error(w, constants.ErrMsgPATRequired, http.StatusUnauthorized)
+		return
+	}
+
+	body := &struct {
+		PersonalAccessToken string `json:"personalAccessToken"`
+	}{}
+	if err := json.NewDecoder(r.Body).Decode(body); err != nil {
+		http.Error(w, constants.ErrMsgPATRequired, http.StatusBadRequest)
+		return
+	}
+
+	if body.PersonalAccessToken == "" {
+		http.Error(w, constants.ErrMsgPATRequired, http.StatusBadRequest)
+		return
+	}
+
+	if err := p.GenerateAndStorePatToken(mattermostUserID, body.PersonalAccessToken); err != nil {
+		p.API.LogError(constants.ErrMsgPATConnectFailed, "Error", err.Error())
+		http.Error(w, constants.ErrMsgPATConnectFailed, http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	if _, err := w.Write([]byte(`{"status":"connected"}`)); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
 // IsAccessTokenExpired checks if a user's access token is expired
 func (p *Plugin) IsAccessTokenExpired(mattermostUserID string) (bool, string) {
+	if p.testSeams != nil && p.testSeams.isAccessTokenExpiredFunc != nil {
+		return p.testSeams.isAccessTokenExpiredFunc(p, mattermostUserID)
+	}
 	azureDevopsUserID, err := p.Store.LoadAzureDevopsUserIDFromMattermostUser(mattermostUserID)
 	if err != nil {
 		p.API.LogError(constants.ErrorLoadingUserData, "Error", err.Error())
@@ -275,6 +379,9 @@ func (p *Plugin) IsAccessTokenExpired(mattermostUserID string) (bool, string) {
 
 // MattermostUserAlreadyConnected checks if a user is already connected
 func (p *Plugin) MattermostUserAlreadyConnected(mattermostUserID string) bool {
+	if p.testSeams != nil && p.testSeams.mattermostUserAlreadyConnectedFunc != nil {
+		return p.testSeams.mattermostUserAlreadyConnectedFunc(p, mattermostUserID)
+	}
 	azureDevopsUserID, err := p.Store.LoadAzureDevopsUserIDFromMattermostUser(mattermostUserID)
 	if err != nil {
 		p.API.LogError(constants.ErrorLoadingUserData, "Error", err.Error())
@@ -296,6 +403,10 @@ func (p *Plugin) MattermostUserAlreadyConnected(mattermostUserID string) bool {
 
 // CloseBrowserWindowWithHTTPResponse closes the browser window
 func (p *Plugin) CloseBrowserWindowWithHTTPResponse(w http.ResponseWriter) {
+	if p.testSeams != nil && p.testSeams.closeBrowserWindowFunc != nil {
+		p.testSeams.closeBrowserWindowFunc(p, w)
+		return
+	}
 	html := `
 	<!DOCTYPE html>
 	<html>

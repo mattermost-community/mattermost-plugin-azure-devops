@@ -2,16 +2,16 @@ package store
 
 import (
 	"errors"
-	"reflect"
 	"testing"
 
-	"bou.ke/monkey"
 	"github.com/stretchr/testify/assert"
 )
 
 func TestStoreOAuthState(t *testing.T) {
-	defer monkey.UnpatchAll()
-	s := Store{}
+	origGetOAuthKey := getOAuthKeyFunc
+	defer func() { getOAuthKeyFunc = origGetOAuthKey }()
+
+	s := &Store{testSeams: &storeTestSeams{}}
 	for _, testCase := range []struct {
 		description string
 		err         error
@@ -25,12 +25,12 @@ func TestStoreOAuthState(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.Patch(GetOAuthKey, func(string) string {
+			getOAuthKeyFunc = func(string) string {
 				return "mockMattermostUserID"
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&s), "StoreTTL", func(*Store, string, []byte, int64) error {
+			}
+			s.testSeams.storeTTLFunc = func(string, []byte, int64) error {
 				return testCase.err
-			})
+			}
 
 			err := s.StoreOAuthState("mockMattermostUserID", "mockState")
 
@@ -45,8 +45,10 @@ func TestStoreOAuthState(t *testing.T) {
 }
 
 func TestVerifyOAuthState(t *testing.T) {
-	defer monkey.UnpatchAll()
-	s := Store{}
+	origGetOAuthKey := getOAuthKeyFunc
+	defer func() { getOAuthKeyFunc = origGetOAuthKey }()
+
+	s := &Store{testSeams: &storeTestSeams{}}
 	for _, testCase := range []struct {
 		description string
 		err         error
@@ -64,12 +66,12 @@ func TestVerifyOAuthState(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.Patch(GetOAuthKey, func(string) string {
+			getOAuthKeyFunc = func(string) string {
 				return "mockMattermostUserID"
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&s), "Load", func(*Store, string) ([]byte, error) {
+			}
+			s.testSeams.loadFunc = func(string) ([]byte, error) {
 				return []byte("mockState"), testCase.err
-			})
+			}
 
 			err := s.VerifyOAuthState("mockMattermostUserID", "mockState")
 

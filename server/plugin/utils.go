@@ -24,6 +24,13 @@ import (
 
 var ErrNotFound = errors.New("not found")
 
+var (
+	aesNewCipherFunc = aes.NewCipher
+	cipherNewGCMFunc = cipher.NewGCM
+	ioReadFullFunc   = io.ReadFull
+	strconvAtoiFunc  = strconv.Atoi
+)
+
 // sendEphemeralPostForCommand sends an ephermal message
 func (p *Plugin) sendEphemeralPostForCommand(args *model.CommandArgs, text string) (*model.CommandResponse, *model.AppError) {
 	post := &model.Post{
@@ -38,6 +45,9 @@ func (p *Plugin) sendEphemeralPostForCommand(args *model.CommandArgs, text strin
 
 // DM posts a simple Direct Message to the specified user
 func (p *Plugin) DM(mattermostUserID, format string, isSlackAttachment bool, args ...interface{}) (string, error) {
+	if p.testSeams != nil && p.testSeams.dmFunc != nil {
+		return p.testSeams.dmFunc(p, mattermostUserID, format, isSlackAttachment, args...)
+	}
 	channel, err := p.API.GetDirectChannel(mattermostUserID, p.botUserID)
 	if err != nil {
 		p.API.LogError("Couldn't get bot's DM channel", "userID", mattermostUserID, "Error", err.Error())
@@ -69,6 +79,9 @@ func (p *Plugin) DM(mattermostUserID, format string, isSlackAttachment bool, arg
 
 // Encode encodes bytes into base64 string
 func (p *Plugin) Encode(encrypted []byte) string {
+	if p.testSeams != nil && p.testSeams.encodeFunc != nil {
+		return p.testSeams.encodeFunc(p, encrypted)
+	}
 	encoded := make([]byte, base64.URLEncoding.EncodedLen(len(encrypted)))
 	base64.URLEncoding.Encode(encoded, encrypted)
 	return string(encoded)
@@ -76,6 +89,9 @@ func (p *Plugin) Encode(encrypted []byte) string {
 
 // Decode decodes a base64 string into bytes
 func (p *Plugin) Decode(encoded string) ([]byte, error) {
+	if p.testSeams != nil && p.testSeams.decodeFunc != nil {
+		return p.testSeams.decodeFunc(p, encoded)
+	}
 	decoded := make([]byte, base64.URLEncoding.DecodedLen(len(encoded)))
 	noOfBytes, err := base64.URLEncoding.Decode(decoded, []byte(encoded))
 	if err != nil {
@@ -86,22 +102,25 @@ func (p *Plugin) Decode(encoded string) ([]byte, error) {
 
 // Encrypt used for generating encrypted bytes
 func (p *Plugin) Encrypt(plain, secret []byte) ([]byte, error) {
+	if p.testSeams != nil && p.testSeams.encryptFunc != nil {
+		return p.testSeams.encryptFunc(p, plain, secret)
+	}
 	if len(secret) == 0 {
 		return plain, nil
 	}
 
-	block, err := aes.NewCipher(secret)
+	block, err := aesNewCipherFunc(secret)
 	if err != nil {
 		return nil, err
 	}
 
-	aesgcm, err := cipher.NewGCM(block)
+	aesgcm, err := cipherNewGCMFunc(block)
 	if err != nil {
 		return nil, err
 	}
 
 	nonce := make([]byte, aesgcm.NonceSize())
-	if _, err = io.ReadFull(rand.Reader, nonce); err != nil {
+	if _, err = ioReadFullFunc(rand.Reader, nonce); err != nil {
 		return nil, err
 	}
 
@@ -111,16 +130,19 @@ func (p *Plugin) Encrypt(plain, secret []byte) ([]byte, error) {
 
 // Decrypt used for generating decrypted bytes
 func (p *Plugin) Decrypt(encrypted, secret []byte) ([]byte, error) {
+	if p.testSeams != nil && p.testSeams.decryptFunc != nil {
+		return p.testSeams.decryptFunc(p, encrypted, secret)
+	}
 	if len(secret) == 0 {
 		return encrypted, nil
 	}
 
-	block, err := aes.NewCipher(secret)
+	block, err := aesNewCipherFunc(secret)
 	if err != nil {
 		return nil, err
 	}
 
-	aesgcm, err := cipher.NewGCM(block)
+	aesgcm, err := cipherNewGCMFunc(block)
 	if err != nil {
 		return nil, err
 	}
@@ -140,10 +162,16 @@ func (p *Plugin) Decrypt(encrypted, secret []byte) ([]byte, error) {
 }
 
 func (p *Plugin) GetSiteURL() string {
+	if p.testSeams != nil && p.testSeams.getSiteURLFunc != nil {
+		return p.testSeams.getSiteURLFunc(p)
+	}
 	return p.getConfiguration().MattermostSiteURL
 }
 
 func (p *Plugin) GetPluginURLPath() string {
+	if p.testSeams != nil && p.testSeams.getPluginURLPathFunc != nil {
+		return p.testSeams.getPluginURLPathFunc(p)
+	}
 	return fmt.Sprintf("/plugins/%s/api/v1", constants.PluginID)
 }
 
@@ -152,6 +180,9 @@ func (p *Plugin) GetPluginURL() string {
 }
 
 func (p *Plugin) ParseAuthToken(encoded string) (string, error) {
+	if p.testSeams != nil && p.testSeams.parseAuthTokenFunc != nil {
+		return p.testSeams.parseAuthTokenFunc(p, encoded)
+	}
 	decodedAccessToken, err := p.Decode(encoded)
 	if err != nil {
 		return "", err
@@ -165,6 +196,9 @@ func (p *Plugin) ParseAuthToken(encoded string) (string, error) {
 
 // AddAuthorization function to add authorization to a request.
 func (p *Plugin) AddAuthorization(r *http.Request, mattermostUserID string) error {
+	if p.testSeams != nil && p.testSeams.addAuthorizationFunc != nil {
+		return p.testSeams.addAuthorizationFunc(p, r, mattermostUserID)
+	}
 	azureDevopsUserID, err := p.Store.LoadAzureDevopsUserIDFromMattermostUser(mattermostUserID)
 	if err != nil {
 		return err
@@ -185,6 +219,9 @@ func (p *Plugin) AddAuthorization(r *http.Request, mattermostUserID string) erro
 }
 
 func (p *Plugin) IsProjectLinked(projectList []serializers.ProjectDetails, project serializers.ProjectDetails) (*serializers.ProjectDetails, bool) {
+	if p.testSeams != nil && p.testSeams.isProjectLinkedFunc != nil {
+		return p.testSeams.isProjectLinkedFunc(p, projectList, project)
+	}
 	for _, a := range projectList {
 		if a.ProjectName == project.ProjectName && a.OrganizationName == project.OrganizationName {
 			return &a, true
@@ -194,6 +231,9 @@ func (p *Plugin) IsProjectLinked(projectList []serializers.ProjectDetails, proje
 }
 
 func (p *Plugin) IsSubscriptionPresent(subscriptionList []*serializers.SubscriptionDetails, subscription *serializers.SubscriptionDetails) (*serializers.SubscriptionDetails, bool) {
+	if p.testSeams != nil && p.testSeams.isSubscriptionPresentFunc != nil {
+		return p.testSeams.isSubscriptionPresentFunc(p, subscriptionList, subscription)
+	}
 	for _, a := range subscriptionList {
 		if a.ProjectName == subscription.ProjectName &&
 			a.OrganizationName == subscription.OrganizationName &&
@@ -246,6 +286,9 @@ func (p *Plugin) getConnectAccountFirstMessage() string {
 }
 
 func (p *Plugin) ParseSubscriptionsToCommandResponse(subscriptionsList []*serializers.SubscriptionDetails, channelID, createdBy, userID, command, teamID string) string {
+	if p.testSeams != nil && p.testSeams.parseSubscriptionsToCommandResponseFunc != nil {
+		return p.testSeams.parseSubscriptionsToCommandResponseFunc(p, subscriptionsList, channelID, createdBy, userID, command, teamID)
+	}
 	var sb strings.Builder
 
 	filteredSubscriptionList, filteredSubscriptionErr := p.GetSubscriptionsForAccessibleChannelsOrProjects(subscriptionsList, teamID, userID, createdBy)
@@ -316,14 +359,14 @@ func (p *Plugin) ParseSubscriptionsToCommandResponse(subscriptionsList []*serial
 func (p *Plugin) GetOffsetAndLimitFromQueryParams(r *http.Request) (offset, limit int) {
 	query := r.URL.Query()
 	var page int
-	if val, err := strconv.Atoi(query.Get(constants.QueryParamPage)); err != nil || val < 0 {
+	if val, err := strconvAtoiFunc(query.Get(constants.QueryParamPage)); err != nil || val < 0 {
 		p.API.LogError(constants.InvalidPaginationQueryParam, "Error", err.Error())
 		page = constants.DefaultPage
 	} else {
 		page = val
 	}
 
-	val, err := strconv.Atoi(query.Get(constants.QueryParamPerPage))
+	val, err := strconvAtoiFunc(query.Get(constants.QueryParamPerPage))
 	switch {
 	case err != nil || val < 0 || val > constants.DefaultPerPageLimit: // We can keep max limit per page and default limit per page same
 		p.API.LogError(constants.InvalidPaginationQueryParam, "Error", err.Error())
@@ -336,6 +379,9 @@ func (p *Plugin) GetOffsetAndLimitFromQueryParams(r *http.Request) (offset, limi
 }
 
 func (p *Plugin) GetSubscriptionsForAccessibleChannelsOrProjects(subscriptionList []*serializers.SubscriptionDetails, teamID, mattermostUserID, createdBy string) ([]*serializers.SubscriptionDetails, error) {
+	if p.testSeams != nil && p.testSeams.getSubscriptionsForAccessibleFunc != nil {
+		return p.testSeams.getSubscriptionsForAccessibleFunc(p, subscriptionList, teamID, mattermostUserID, createdBy)
+	}
 	channels, channelErr := p.API.GetChannelsForTeamForUser(teamID, mattermostUserID, false)
 	if channelErr != nil {
 		p.API.LogError(constants.GetChannelError, "Error", channelErr.Error())
@@ -375,6 +421,9 @@ func (p *Plugin) updateBaseURLForReleaseEventTypes(url, eventType string) string
 }
 
 func (p *Plugin) UpdatePipelineReleaseApprovalPost(requestType, postID, mattermostUserID string) error {
+	if p.testSeams != nil && p.testSeams.updatePipelineReleaseApprovalPostFunc != nil {
+		return p.testSeams.updatePipelineReleaseApprovalPostFunc(p, requestType, postID, mattermostUserID)
+	}
 	post, _ := p.API.GetPost(postID)
 	slackAttachment := post.Attachments()[0]
 	slackAttachment.Actions = nil
@@ -404,6 +453,9 @@ func (p *Plugin) handlePipelineApprovalRequestUpdateError(errorMessage, mattermo
 }
 
 func (p *Plugin) UpdatePipelineRunApprovalPost(approvalSteps []*serializers.ApprovalStep, minRequiredApprovers int, status, postID, mattermostUserID string) error {
+	if p.testSeams != nil && p.testSeams.updatePipelineRunApprovalPostFunc != nil {
+		return p.testSeams.updatePipelineRunApprovalPostFunc(p, approvalSteps, minRequiredApprovers, status, postID, mattermostUserID)
+	}
 	post, err := p.API.GetPost(postID)
 	if err != nil {
 		p.handlePipelineApprovalRequestUpdateError(fmt.Sprintf("Error in fetching post: %s", postID), mattermostUserID, err)
@@ -465,6 +517,9 @@ func (p *Plugin) deleteSubscription(subscription *serializers.SubscriptionDetail
 }
 
 func (p *Plugin) VerifySubscriptionWebhookSecretAndGetChannelID(subscriptionID, uniqueWebhookSecret string) (string, int, error) {
+	if p.testSeams != nil && p.testSeams.verifySubscriptionWebhookSecretFunc != nil {
+		return p.testSeams.verifySubscriptionWebhookSecretFunc(p, subscriptionID, uniqueWebhookSecret)
+	}
 	subscriptionWebhookSecretAndChannelIDMap, err := p.Store.GetSubscriptionAndChannelIDMap(subscriptionID)
 	if err != nil {
 		return "", http.StatusInternalServerError, err
@@ -485,6 +540,9 @@ func (p *Plugin) VerifySubscriptionWebhookSecretAndGetChannelID(subscriptionID, 
 
 // A user can create subscription(s) only for accessible public and private channels
 func (p *Plugin) CheckValidChannelForSubscription(channelID, userID string) (int, error) {
+	if p.testSeams != nil && p.testSeams.checkValidChannelForSubscriptionFunc != nil {
+		return p.testSeams.checkValidChannelForSubscriptionFunc(p, channelID, userID)
+	}
 	channel, err := p.API.GetChannel(channelID)
 	if err != nil {
 		return err.StatusCode, err

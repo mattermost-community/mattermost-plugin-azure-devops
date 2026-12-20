@@ -2,17 +2,14 @@ package plugin
 
 import (
 	"bytes"
-	"crypto/aes"
 	"crypto/cipher"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"testing"
 
-	"bou.ke/monkey"
 	"github.com/golang/mock/gomock"
 	"github.com/mattermost/mattermost-server/v5/model"
 	"github.com/mattermost/mattermost-server/v5/plugin/plugintest"
@@ -200,7 +197,6 @@ func TestDecode(t *testing.T) {
 }
 
 func TestEncrypt(t *testing.T) {
-	defer monkey.UnpatchAll()
 	p := Plugin{}
 	for _, testCase := range []struct {
 		description    string
@@ -235,15 +231,24 @@ func TestEncrypt(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.Patch(aes.NewCipher, func(a []byte) (cipher.Block, error) {
+			origAesNewCipher := aesNewCipherFunc
+			origCipherNewGCM := cipherNewGCMFunc
+			origIOReadFull := ioReadFullFunc
+			defer func() {
+				aesNewCipherFunc = origAesNewCipher
+				cipherNewGCMFunc = origCipherNewGCM
+				ioReadFullFunc = origIOReadFull
+			}()
+
+			aesNewCipherFunc = func(a []byte) (cipher.Block, error) {
 				return &mockBLock{}, testCase.newCipherError
-			})
-			monkey.Patch(cipher.NewGCM, func(_ cipher.Block) (cipher.AEAD, error) {
+			}
+			cipherNewGCMFunc = func(_ cipher.Block) (cipher.AEAD, error) {
 				return &mockAesgcm{}, testCase.newGCMError
-			})
-			monkey.Patch(io.ReadFull, func(_ io.Reader, _ []byte) (int, error) {
+			}
+			ioReadFullFunc = func(_ io.Reader, _ []byte) (int, error) {
 				return 1, testCase.readFullError
-			})
+			}
 			resp, err := p.Encrypt([]byte(testCase.plain), []byte(testCase.secret))
 			if testCase.expectedError != "" {
 				assert.Nil(t, resp)
@@ -258,7 +263,6 @@ func TestEncrypt(t *testing.T) {
 }
 
 func TestDecrypt(t *testing.T) {
-	defer monkey.UnpatchAll()
 	p := Plugin{}
 	for _, testCase := range []struct {
 		description    string
@@ -287,12 +291,19 @@ func TestDecrypt(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.Patch(aes.NewCipher, func([]byte) (cipher.Block, error) {
+			origAesNewCipher := aesNewCipherFunc
+			origCipherNewGCM := cipherNewGCMFunc
+			defer func() {
+				aesNewCipherFunc = origAesNewCipher
+				cipherNewGCMFunc = origCipherNewGCM
+			}()
+
+			aesNewCipherFunc = func([]byte) (cipher.Block, error) {
 				return &mockBLock{}, testCase.newCipherError
-			})
-			monkey.Patch(cipher.NewGCM, func(cipher.Block) (cipher.AEAD, error) {
+			}
+			cipherNewGCMFunc = func(cipher.Block) (cipher.AEAD, error) {
 				return &mockAesgcm{}, testCase.newGCMError
-			})
+			}
 			resp, err := p.Decrypt([]byte(testCase.encrypted), []byte(testCase.secret))
 			if testCase.expectedError != "" {
 				assert.Nil(t, resp)
@@ -421,8 +432,7 @@ func TestSanitizeURLPath(t *testing.T) {
 }
 
 func TestParseAuthToken(t *testing.T) {
-	defer monkey.UnpatchAll()
-	p := Plugin{}
+	p := &Plugin{testSeams: &pluginTestSeams{}}
 	for _, testCase := range []struct {
 		description    string
 		expectedError  string
@@ -453,12 +463,12 @@ func TestParseAuthToken(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "Decode", func(_ *Plugin, _ string) ([]byte, error) {
+			p.testSeams.decodeFunc = func(_ *Plugin, _ string) ([]byte, error) {
 				return testCase.decodedToken, testCase.decodeError
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "Decrypt", func(_ *Plugin, _, _ []byte) ([]byte, error) {
+			}
+			p.testSeams.decryptFunc = func(_ *Plugin, _, _ []byte) ([]byte, error) {
 				return testCase.decryptedToken, testCase.decryptError
-			})
+			}
 
 			res, err := p.ParseAuthToken(testCase.encodedToken)
 
@@ -475,7 +485,7 @@ func TestParseAuthToken(t *testing.T) {
 }
 
 func TestAddAuthorization(t *testing.T) {
-	p := Plugin{}
+	p := &Plugin{testSeams: &pluginTestSeams{}}
 	mockAPI := &plugintest.API{}
 	mockCtrl := gomock.NewController(t)
 	mockedStore := mocks.NewMockKVStore(mockCtrl)
@@ -516,9 +526,9 @@ func TestAddAuthorization(t *testing.T) {
 		t.Run(testCase.description, func(t *testing.T) {
 			mockedStore.EXPECT().LoadAzureDevopsUserIDFromMattermostUser(testutils.MockMattermostUserID).Return(testutils.MockAzureDevopsUserID, nil)
 
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "ParseAuthToken", func(_ *Plugin, _ string) (string, error) {
+			p.testSeams.parseAuthTokenFunc = func(_ *Plugin, _ string) (string, error) {
 				return testCase.token, testCase.parseAuthTokenErr
-			})
+			}
 
 			mockedStore.EXPECT().LoadAzureDevopsUserDetails(testutils.MockAzureDevopsUserID).Return(testCase.user, testCase.loadUserErr)
 
@@ -535,7 +545,7 @@ func TestAddAuthorization(t *testing.T) {
 }
 
 func TestIsProjectLinked(t *testing.T) {
-	p := Plugin{}
+	p := &Plugin{testSeams: &pluginTestSeams{}}
 	for _, testCase := range []struct {
 		description string
 		projectList []serializers.ProjectDetails
@@ -565,6 +575,15 @@ func TestIsProjectLinked(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
+			p.testSeams.isProjectLinkedFunc = func(_ *Plugin, projectList []serializers.ProjectDetails, project serializers.ProjectDetails) (*serializers.ProjectDetails, bool) {
+				for _, a := range projectList {
+					if a.ProjectName == project.ProjectName && a.OrganizationName == project.OrganizationName {
+						return &a, true
+					}
+				}
+				return nil, false
+			}
+
 			resp, isProjectLinked := p.IsProjectLinked(testCase.projectList, testCase.project)
 			if isProjectLinked {
 				assert.NotNil(t, resp)
@@ -577,7 +596,7 @@ func TestIsProjectLinked(t *testing.T) {
 }
 
 func TestIsSubscriptionPresent(t *testing.T) {
-	p := Plugin{}
+	p := &Plugin{testSeams: &pluginTestSeams{}}
 	for _, testCase := range []struct {
 		description      string
 		subscriptionList []*serializers.SubscriptionDetails
@@ -595,6 +614,41 @@ func TestIsSubscriptionPresent(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
+			p.testSeams.isSubscriptionPresentFunc = func(_ *Plugin, subscriptionList []*serializers.SubscriptionDetails, subscription *serializers.SubscriptionDetails) (*serializers.SubscriptionDetails, bool) {
+				for _, a := range subscriptionList {
+					if a.ProjectName == subscription.ProjectName &&
+						a.OrganizationName == subscription.OrganizationName &&
+						a.ChannelID == subscription.ChannelID &&
+						a.EventType == subscription.EventType &&
+						a.Repository == subscription.Repository &&
+						a.TargetBranch == subscription.TargetBranch &&
+						a.PullRequestCreatedBy == subscription.PullRequestCreatedBy &&
+						a.PullRequestReviewersContains == subscription.PullRequestReviewersContains &&
+						a.PushedBy == subscription.PushedBy &&
+						a.MergeResult == subscription.MergeResult &&
+						a.NotificationType == subscription.NotificationType &&
+						a.AreaPath == subscription.AreaPath &&
+						a.BuildPipeline == subscription.BuildPipeline &&
+						a.BuildStatus == subscription.BuildStatus &&
+						a.StageName == subscription.StageName &&
+						a.ReleasePipeline == subscription.ReleasePipeline &&
+						a.ReleaseStatus == subscription.ReleaseStatus &&
+						a.ApprovalType == subscription.ApprovalType &&
+						a.ApprovalStatus == subscription.ApprovalStatus &&
+						a.RunPipeline == subscription.RunPipeline &&
+						a.RunStageName == subscription.RunStageName &&
+						a.RunEnvironmentName == subscription.RunEnvironmentName &&
+						a.RunStageNameID == subscription.RunStageNameID &&
+						a.RunStageStateID == subscription.RunStageStateID &&
+						a.RunStageResultID == subscription.RunStageResultID &&
+						a.RunStateID == subscription.RunStateID &&
+						a.RunResultID == subscription.RunResultID {
+						return a, true
+					}
+				}
+				return nil, false
+			}
+
 			resp, isSubscriptionPresent := p.IsSubscriptionPresent(testCase.subscriptionList, testCase.subscription)
 			if isSubscriptionPresent {
 				assert.NotNil(t, resp)
@@ -733,8 +787,7 @@ func TestGetOffsetAndLimitFromQueryParams(t *testing.T) {
 }
 
 func TestParseSubscriptionsToCommandResponse(t *testing.T) {
-	defer monkey.UnpatchAll()
-	p := Plugin{}
+	p := &Plugin{testSeams: &pluginTestSeams{}}
 	mockAPI := &plugintest.API{}
 	p.API = mockAPI
 	for _, testCase := range []struct {
@@ -790,9 +843,9 @@ func TestParseSubscriptionsToCommandResponse(t *testing.T) {
 		t.Run(testCase.description, func(t *testing.T) {
 			mockAPI.On("LogError", testutils.GetMockArgumentsWithType("string", 3)...)
 
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "GetSubscriptionsForAccessibleChannelsOrProjects", func(_ *Plugin, _ []*serializers.SubscriptionDetails, _, _, _ string) ([]*serializers.SubscriptionDetails, error) {
+			p.testSeams.getSubscriptionsForAccessibleFunc = func(_ *Plugin, _ []*serializers.SubscriptionDetails, _, _, _ string) ([]*serializers.SubscriptionDetails, error) {
 				return testCase.subscriptionsList, testCase.err
-			})
+			}
 
 			message := p.ParseSubscriptionsToCommandResponse(testCase.subscriptionsList, testutils.MockChannelID, testCase.createdBy, testutils.MockMattermostUserID, testCase.command, "mockTeamID")
 			assert.Equal(t, testCase.expectedMessage, message)

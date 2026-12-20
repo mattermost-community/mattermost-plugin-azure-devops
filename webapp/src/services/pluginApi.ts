@@ -79,5 +79,12 @@ export const azureDevOpsPluginApi = createApi({
                 body: payload,
             }),
         }),
+        [Constants.pluginApiServiceConfigs.connectPat.apiServiceName]: builder.mutation<void, {personalAccessToken: string}>({
+            query: (payload) => ({
+                url: Constants.pluginApiServiceConfigs.connectPat.path,
+                method: Constants.pluginApiServiceConfigs.connectPat.method,
+                body: payload,
+            }),
+        }),
     }),
 });

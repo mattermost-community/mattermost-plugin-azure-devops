@@ -18,4 +18,10 @@ export const error = {
     projectAlreadyLinkedError: 'This project is already linked.',
     errorExpectedForOAuthNotEnabled: 'failed to link Project: status: 401 Unauthorized',
     errorMessageOAuthNotEnabled: 'Looks like "third-party application access via OAuth" setting is not enabled for the organization or you do not have sufficient permissions to access it',
+
+    // PAT
+    patRequired: 'Personal access token is required',
+    patInvalid: 'Invalid personal access token. Please verify and try again.',
+    patConnectFailed: 'Failed to connect with personal access token',
+    patConnected: 'Your Azure DevOps account has been connected using a personal access token',
 };

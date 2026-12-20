@@ -17,6 +17,20 @@ import (
 
 var ErrNotFound = errors.New("not found")
 
+var (
+	jsonMarshalFunc   = json.Marshal
+	jsonUnmarshalFunc = json.Unmarshal
+
+	// Seam variables for testing. If nil, the default implementation is used.
+	getProjectListMapKeyFunc  func() string
+	getProjectKeyFunc         func(string, string) string
+	getOAuthKeyFunc           func(string) string
+	getAzureDevopsUserKeyFunc func(string) string
+	getSubscriptionListMapKeyFunc func() string
+	projectListFromJSONFunc   func([]byte) (*ProjectList, error)
+	subscriptionListFromJSONFunc func([]byte) (*SubscriptionList, error)
+)
+
 // Ensure makes sure the initial value for a key is set to the value provided, if it does not already exist
 // Returns the value set for the key in kv-store and error
 func (s *Store) Ensure(key string, newValue []byte) ([]byte, error) {
@@ -45,6 +59,9 @@ func (s *Store) Ensure(key string, newValue []byte) ([]byte, error) {
 // LoadJSON loads a json value stored in the KVStore using StoreJSON
 // unmarshalling it to an interface using json.Unmarshal
 func (s *Store) LoadJSON(key string, v interface{}) (returnErr error) {
+	if s.testSeams != nil && s.testSeams.loadJSONFunc != nil {
+		return s.testSeams.loadJSONFunc(key, v)
+	}
 	data, err := s.Load(key)
 	if err != nil {
 		return err
@@ -54,12 +71,15 @@ func (s *Store) LoadJSON(key string, v interface{}) (returnErr error) {
 		return nil
 	}
 
-	return json.Unmarshal(data, v)
+	return jsonUnmarshalFunc(data, v)
 }
 
 // StoreJSON stores a json value from an interface to KVStore after marshaling it using json.Marshal
 func (s *Store) StoreJSON(key string, v interface{}) (returnErr error) {
-	data, err := json.Marshal(v)
+	if s.testSeams != nil && s.testSeams.storeJSONFunc != nil {
+		return s.testSeams.storeJSONFunc(key, v)
+	}
+	data, err := jsonMarshalFunc(v)
 	if err != nil {
 		return err
 	}
@@ -114,6 +134,9 @@ func (s *Store) AtomicModifyWithOptions(key string, modify func(initialValue []b
 // to atomically modify a value in KVStore and set it for an indefinite time
 // See AtomicModifyWithOptions for more info
 func (s *Store) AtomicModify(key string, modify func(initialValue []byte) ([]byte, error)) error {
+	if s.testSeams != nil && s.testSeams.atomicModifyFunc != nil {
+		return s.testSeams.atomicModifyFunc(key, modify)
+	}
 	return s.AtomicModifyWithOptions(key, func(initialValue []byte) ([]byte, *model.PluginKVSetOptions, error) {
 		dataInByte, err := modify(initialValue)
 		return dataInByte, nil, err
@@ -121,22 +144,37 @@ func (s *Store) AtomicModify(key string, modify func(initialValue []byte) ([]byt
 }
 
 func GetProjectListMapKey() string {
+	if getProjectListMapKeyFunc != nil {
+		return getProjectListMapKeyFunc()
+	}
 	return constants.ProjectPrefix
 }
 
 func GetProjectKey(projectID, mattermostUserID string) string {
+	if getProjectKeyFunc != nil {
+		return getProjectKeyFunc(projectID, mattermostUserID)
+	}
 	return GetKeyMD5Hash(fmt.Sprintf(constants.ProjectKey, projectID, mattermostUserID))
 }
 
 func GetOAuthKey(mattermostUserID string) string {
+	if getOAuthKeyFunc != nil {
+		return getOAuthKeyFunc(mattermostUserID)
+	}
 	return fmt.Sprintf(constants.OAuthPrefix, mattermostUserID)
 }
 
 func GetAzureDevopsUserKey(azureDevopsUserID string) string {
+	if getAzureDevopsUserKeyFunc != nil {
+		return getAzureDevopsUserKeyFunc(azureDevopsUserID)
+	}
 	return fmt.Sprintf(constants.AzureDevOpsUserPrefix, azureDevopsUserID)
 }
 
 func GetSubscriptionListMapKey() string {
+	if getSubscriptionListMapKeyFunc != nil {
+		return getSubscriptionListMapKeyFunc()
+	}
 	return constants.SubscriptionPrefix
 }
 

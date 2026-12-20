@@ -9,7 +9,8 @@ type PluginApiServiceName =
     'createSubscription' |
     'getSubscriptionList' |
     'deleteSubscription' |
-    'getSubscriptionFilters'
+    'getSubscriptionFilters' |
+    'connectPat'
 
 type PluginApiService = {
     path: string,

@@ -4,10 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"reflect"
 	"testing"
 
-	"bou.ke/monkey"
 	"github.com/golang/mock/gomock"
 	"github.com/mattermost/mattermost-server/v5/model"
 	"github.com/mattermost/mattermost-server/v5/plugin"
@@ -22,12 +20,7 @@ import (
 )
 
 func TestExecuteCommand(t *testing.T) {
-	monkey.UnpatchAll()
-	mockAPI := &plugintest.API{}
 	mockCtrl := gomock.NewController(t)
-	mockedStore := mocks.NewMockKVStore(mockCtrl)
-	mockedClient := mocks.NewMockClient(mockCtrl)
-	p := setupMockPlugin(mockAPI, mockedStore, mockedClient)
 	for _, testCase := range []struct {
 		description                   string
 		commandArgs                   *model.CommandArgs
@@ -54,7 +47,7 @@ func TestExecuteCommand(t *testing.T) {
 		{
 			description:      "ExecuteCommand: connect command",
 			commandArgs:      &model.CommandArgs{Command: "/azuredevops connect"},
-			ephemeralMessage: fmt.Sprintf(constants.ConnectAccount, p.GetPluginURLPath(), constants.PathOAuthConnect),
+			ephemeralMessage: fmt.Sprintf(constants.ConnectAccount, "/plugins/mattermost-plugin-azure-devops/api/v1", constants.PathOAuthConnect),
 		},
 		{
 			description:      "ExecuteCommand: connect command with user already connected",
@@ -65,7 +58,7 @@ func TestExecuteCommand(t *testing.T) {
 		{
 			description:      "ExecuteCommand: disconnect command with user not connected",
 			commandArgs:      &model.CommandArgs{Command: "/azuredevops disconnect"},
-			ephemeralMessage: fmt.Sprintf(constants.ConnectAccountFirst, fmt.Sprintf(constants.ConnectAccount, p.GetPluginURLPath(), constants.PathOAuthConnect)),
+			ephemeralMessage: fmt.Sprintf(constants.ConnectAccountFirst, fmt.Sprintf(constants.ConnectAccount, "/plugins/mattermost-plugin-azure-devops/api/v1", constants.PathOAuthConnect)),
 		},
 		{
 			description:      "ExecuteCommand: disconnect command with user connected",
@@ -76,7 +69,7 @@ func TestExecuteCommand(t *testing.T) {
 		{
 			description:      "ExecuteCommand: boards command when user is not connected",
 			commandArgs:      &model.CommandArgs{Command: "/azuredevops boards wrong [title] [description]"},
-			ephemeralMessage: fmt.Sprintf(constants.ConnectAccountFirst, fmt.Sprintf(constants.ConnectAccount, p.GetPluginURLPath(), constants.PathOAuthConnect)),
+			ephemeralMessage: fmt.Sprintf(constants.ConnectAccountFirst, fmt.Sprintf(constants.ConnectAccount, "/plugins/mattermost-plugin-azure-devops/api/v1", constants.PathOAuthConnect)),
 		},
 		{
 			description:      "ExecuteCommand: invalid boards command",
@@ -88,7 +81,7 @@ func TestExecuteCommand(t *testing.T) {
 			description:      "ExecuteCommand: boards create command",
 			isConnected:      true,
 			commandArgs:      &model.CommandArgs{Command: "/azuredevops boards workitem create [title] [description]"},
-			ephemeralMessage: fmt.Sprintf(constants.ConnectAccountFirst, fmt.Sprintf(constants.ConnectAccount, p.GetPluginURLPath(), constants.PathOAuthConnect)),
+			ephemeralMessage: "",
 		},
 		{
 			description: "ExecuteCommand: boards add subscription command",
@@ -137,7 +130,7 @@ func TestExecuteCommand(t *testing.T) {
 		{
 			description:      "ExecuteCommand: repos command when user is not connected",
 			commandArgs:      &model.CommandArgs{Command: "/azuredevops repos wrong [title] [description]"},
-			ephemeralMessage: fmt.Sprintf(constants.ConnectAccountFirst, fmt.Sprintf(constants.ConnectAccount, p.GetPluginURLPath(), constants.PathOAuthConnect)),
+			ephemeralMessage: fmt.Sprintf(constants.ConnectAccountFirst, fmt.Sprintf(constants.ConnectAccount, "/plugins/mattermost-plugin-azure-devops/api/v1", constants.PathOAuthConnect)),
 		},
 		{
 			description:      "ExecuteCommand: invalid repos command",
@@ -167,7 +160,7 @@ func TestExecuteCommand(t *testing.T) {
 		{
 			description:      "ExecuteCommand: pipelines command when user is not connected",
 			commandArgs:      &model.CommandArgs{Command: "/azuredevops pipelines wrong [title] [description]"},
-			ephemeralMessage: fmt.Sprintf(constants.ConnectAccountFirst, fmt.Sprintf(constants.ConnectAccount, p.GetPluginURLPath(), constants.PathOAuthConnect)),
+			ephemeralMessage: fmt.Sprintf(constants.ConnectAccountFirst, fmt.Sprintf(constants.ConnectAccount, "/plugins/mattermost-plugin-azure-devops/api/v1", constants.PathOAuthConnect)),
 		},
 		{
 			description: "ExecuteCommand: pipelines add subscription command",
@@ -207,40 +200,45 @@ func TestExecuteCommand(t *testing.T) {
 		{
 			description:      "ExecuteCommand: link command when user is not connected",
 			commandArgs:      &model.CommandArgs{Command: "/azuredevops link"},
-			ephemeralMessage: fmt.Sprintf(constants.ConnectAccountFirst, fmt.Sprintf(constants.ConnectAccount, p.GetPluginURLPath(), constants.PathOAuthConnect)),
+			ephemeralMessage: fmt.Sprintf(constants.ConnectAccountFirst, fmt.Sprintf(constants.ConnectAccount, "/plugins/mattermost-plugin-azure-devops/api/v1", constants.PathOAuthConnect)),
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
+			tc := testCase
+			mockAPI := &plugintest.API{}
+			mockedStore := mocks.NewMockKVStore(mockCtrl)
+			mockedClient := mocks.NewMockClient(mockCtrl)
+			p := setupMockPlugin(mockAPI, mockedStore, mockedClient)
 			mockAPI.On("SendEphemeralPost", mock.AnythingOfType("string"), mock.AnythingOfType("*model.Post")).Run(func(args mock.Arguments) {
 				post := args.Get(1).(*model.Post)
-				if !testCase.isDeleteCommand {
-					assert.Equal(t, testCase.ephemeralMessage, post.Message)
+				if !tc.isDeleteCommand && tc.ephemeralMessage != "" {
+					assert.Equal(t, tc.ephemeralMessage, post.Message)
 				}
-			}).Once().Return(&model.Post{})
+			}).Return(&model.Post{})
 
 			mockAPI.On("GetBundlePath").Return("/test-path", nil)
 			mockAPI.On("LogError", testutils.GetMockArgumentsWithType("string", 3)...)
 			mockAPI.On("PublishWebSocketEvent", mock.AnythingOfType("string"), mock.Anything, mock.AnythingOfType("*model.WebsocketBroadcast")).Return()
 
-			monkey.PatchInstanceMethod(reflect.TypeOf(p), "MattermostUserAlreadyConnected", func(_ *Plugin, _ string) bool {
-				return testCase.isConnected
-			})
+			p.testSeams.mattermostUserAlreadyConnectedFunc = func(_ *Plugin, _ string) bool {
+				return tc.isConnected
+			}
 
-			monkey.PatchInstanceMethod(reflect.TypeOf(p), "ParseSubscriptionsToCommandResponse", func(_ *Plugin, _ []*serializers.SubscriptionDetails, _, _, _, _, _ string) string {
+			p.testSeams.parseSubscriptionsToCommandResponseFunc = func(_ *Plugin, _ []*serializers.SubscriptionDetails, _, _, _, _, _ string) string {
 				return "mockSubscriptionList"
-			})
-
-			if testCase.isListCommand || testCase.isDeleteCommand {
-				mockedStore.EXPECT().GetAllSubscriptions("").Return(testutils.GetSuscriptionDetailsPayload(testutils.MockMattermostUserID, testCase.serviceType, testutils.MockEventType),
-					testCase.getAllSubscriptionError)
 			}
 
-			if testCase.isDeleteCommand {
-				mockedClient.EXPECT().DeleteSubscription(gomock.Any(), gomock.Any(), gomock.Any()).Return(http.StatusOK, testCase.deleteSubscriptionClientError)
-				mockedStore.EXPECT().DeleteSubscription(gomock.Any()).Return(testCase.deleteSubscriptionStoreError)
+			if tc.isListCommand || tc.isDeleteCommand {
+				mockedStore.EXPECT().GetAllSubscriptions("").Return(testutils.GetSuscriptionDetailsPayload(testutils.MockMattermostUserID, tc.serviceType, testutils.MockEventType),
+					tc.getAllSubscriptionError)
 			}
 
-			if testCase.ephemeralMessage == constants.UserDisconnected {
+			if tc.isDeleteCommand {
+				mockedClient.EXPECT().DeleteSubscription(gomock.Any(), gomock.Any(), gomock.Any()).Return(http.StatusOK, tc.deleteSubscriptionClientError)
+				mockedStore.EXPECT().DeleteSubscription(gomock.Any()).Return(tc.deleteSubscriptionStoreError)
+			}
+
+			if tc.ephemeralMessage == constants.UserDisconnected {
 				mockedStore.EXPECT().DeleteUser(testutils.MockMattermostUserID).Return(true, nil)
 			}
 

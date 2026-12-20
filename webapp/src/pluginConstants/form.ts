@@ -763,3 +763,14 @@ export const subscriptionFiltersForPipelines = [
     subscriptionFiltersNameForPipelines.runEnvironment,
     subscriptionFiltersNameForPipelines.runStageId,
 ];
+
+export const patConnectModalFields: Record<'personalAccessToken', ModalFormFieldConfig> = {
+    personalAccessToken: {
+        label: 'Personal Access Token',
+        type: 'password',
+        value: '',
+        validations: {
+            isRequired: true,
+        },
+    },
+};

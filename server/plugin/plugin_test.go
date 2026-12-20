@@ -1,10 +1,8 @@
 package plugin
 
 import (
-	"reflect"
 	"testing"
 
-	"bou.ke/monkey"
 	"github.com/mattermost/mattermost-server/v5/model"
 	"github.com/mattermost/mattermost-server/v5/plugin"
 	"github.com/mattermost/mattermost-server/v5/plugin/plugintest"
@@ -36,8 +34,7 @@ func TestInitBotUser(t *testing.T) {
 }
 
 func TestMessageWillBePosted(t *testing.T) {
-	defer monkey.UnpatchAll()
-	p := Plugin{}
+	p := &Plugin{testSeams: &pluginTestSeams{}}
 	for _, testCase := range []struct {
 		description string
 		message     string
@@ -77,21 +74,22 @@ func TestMessageWillBePosted(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "PostTaskPreview", func(_ *Plugin, _ []string, _, _ string) (*model.Post, string) {
-				return &model.Post{}, testCase.message
-			})
-			monkey.Patch(IsLinkPresent, func(_, _ string) ([]string, string, bool) {
+			isLinkPresentFunc = func(_, _ string) ([]string, string, bool) {
 				return testCase.data, testCase.link, testCase.isValidLink
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "PostPullRequestPreview", func(_ *Plugin, _ []string, _, _, _ string) (*model.Post, string) {
+			}
+			defer func() { isLinkPresentFunc = nil }()
+			p.testSeams.postTaskPreviewFunc = func(_ *Plugin, _ []string, _, _ string) (*model.Post, string) {
 				return &model.Post{}, testCase.message
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "PostBuildDetailsPreview", func(_ *Plugin, _ []string, _, _, _ string) (*model.Post, string) {
+			}
+			p.testSeams.postPullRequestPreviewFunc = func(_ *Plugin, _ []string, _, _, _ string) (*model.Post, string) {
 				return &model.Post{}, testCase.message
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "PostReleaseDetailsPreview", func(_ *Plugin, _ []string, _, _, _ string) (*model.Post, string) {
+			}
+			p.testSeams.postBuildDetailsPreviewFunc = func(_ *Plugin, _ []string, _, _, _ string) (*model.Post, string) {
 				return &model.Post{}, testCase.message
-			})
+			}
+			p.testSeams.postReleaseDetailsPreviewFunc = func(_ *Plugin, _ []string, _, _, _ string) (*model.Post, string) {
+				return &model.Post{}, testCase.message
+			}
 
 			post := &model.Post{
 				ChannelId: testutils.MockChannelID,

@@ -6,6 +6,7 @@ const (
 	WildRoute                               = "{anything:.*}"
 	PathOAuthConnect                        = "/oauth/connect"
 	PathOAuthCallback                       = "/oauth/complete"
+	PathPatConnect                          = "/pat/connect"
 	PathLinkedProjects                      = "/project/link"
 	PathGetAllLinkedProjects                = "/project/link"
 	PathUnlinkProject                       = "/project/unlink"

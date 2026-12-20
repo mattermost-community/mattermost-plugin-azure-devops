@@ -8,11 +8,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"testing"
 	"time"
 
-	"bou.ke/monkey"
 	"github.com/golang/mock/gomock"
 	"github.com/mattermost/mattermost-server/v5/model"
 	"github.com/mattermost/mattermost-server/v5/plugin/plugintest"
@@ -38,11 +36,18 @@ func setupMockPlugin(api *plugintest.API, store *mocks.MockKVStore, client *mock
 	p.API = api
 	if store != nil {
 		p.Store = store
+		store.EXPECT().LoadAzureDevopsUserIDFromMattermostUser(testutils.MockMattermostUserID).Return(testutils.MockAzureDevopsUserID, nil).AnyTimes()
+	} else {
+		mockCtrl := gomock.NewController(&testing.T{})
+		mockStore := mocks.NewMockKVStore(mockCtrl)
+		mockStore.EXPECT().LoadAzureDevopsUserIDFromMattermostUser(testutils.MockMattermostUserID).Return(testutils.MockAzureDevopsUserID, nil).AnyTimes()
+		p.Store = mockStore
 	}
 
 	if client != nil {
 		p.Client = client
 	}
+	p.testSeams = &pluginTestSeams{}
 	p.router = p.InitAPI()
 	return p
 }
@@ -104,11 +109,11 @@ func TestHandleAuthRequired(t *testing.T) {
 }
 
 func TestHandleCreateTask(t *testing.T) {
-	defer monkey.UnpatchAll()
 	mockAPI := &plugintest.API{}
 	mockCtrl := gomock.NewController(t)
 	mockedClient := mocks.NewMockClient(mockCtrl)
-	p := setupMockPlugin(mockAPI, nil, mockedClient)
+	mockedStore := mocks.NewMockKVStore(mockCtrl)
+	p := setupMockPlugin(mockAPI, mockedStore, mockedClient)
 	for _, testCase := range []struct {
 		description        string
 		body               string
@@ -178,13 +183,16 @@ func TestHandleCreateTask(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
+			origMarshal := jsonMarshalFunc
+			defer func() { jsonMarshalFunc = origMarshal }()
+
 			mockAPI.On("LogError", mock.AnythingOfType("string"), mock.AnythingOfType("string"), mock.AnythingOfType("string"))
 			mockAPI.On("GetDirectChannel", mock.AnythingOfType("string"), mock.AnythingOfType("string")).Return(&model.Channel{}, nil)
 			mockAPI.On("CreatePost", mock.AnythingOfType("*model.Post")).Return(&model.Post{}, nil)
 
-			monkey.Patch(json.Marshal, func(interface{}) ([]byte, error) {
+			jsonMarshalFunc = func(interface{}) ([]byte, error) {
 				return []byte{}, testCase.marshalError
-			})
+			}
 
 			if testCase.statusCode == http.StatusOK {
 				mockedClient.EXPECT().CreateTask(gomock.Any(), gomock.Any()).Return(&serializers.TaskValue{}, testCase.statusCode, testCase.err)
@@ -202,7 +210,6 @@ func TestHandleCreateTask(t *testing.T) {
 }
 
 func TestHandleLink(t *testing.T) {
-	defer monkey.UnpatchAll()
 	mockAPI := &plugintest.API{}
 	mockCtrl := gomock.NewController(t)
 	mockedClient := mocks.NewMockClient(mockCtrl)
@@ -265,9 +272,9 @@ func TestHandleLink(t *testing.T) {
 			mockAPI.On("GetDirectChannel", mock.AnythingOfType("string"), mock.AnythingOfType("string")).Return(&model.Channel{}, nil)
 			mockAPI.On("CreatePost", mock.AnythingOfType("*model.Post")).Return(&model.Post{}, nil)
 
-			monkey.PatchInstanceMethod(reflect.TypeOf(p), "IsProjectLinked", func(*Plugin, []serializers.ProjectDetails, serializers.ProjectDetails) (*serializers.ProjectDetails, bool) {
+			p.testSeams.isProjectLinkedFunc = func(*Plugin, []serializers.ProjectDetails, serializers.ProjectDetails) (*serializers.ProjectDetails, bool) {
 				return &serializers.ProjectDetails{}, testCase.isProjectLinked
-			})
+			}
 
 			if testCase.statusCode == http.StatusOK {
 				mockedStore.EXPECT().GetAllProjects(testutils.MockMattermostUserID).Return(testCase.projectList, nil)
@@ -293,7 +300,6 @@ func TestHandleLink(t *testing.T) {
 }
 
 func TestHandleDeleteAllSubscriptions(t *testing.T) {
-	defer monkey.UnpatchAll()
 	mockAPI := &plugintest.API{}
 	mockCtrl := gomock.NewController(t)
 	mockedClient := mocks.NewMockClient(mockCtrl)
@@ -378,7 +384,6 @@ func TestHandleDeleteAllSubscriptions(t *testing.T) {
 }
 
 func TestHandleGetAllLinkedProjects(t *testing.T) {
-	defer monkey.UnpatchAll()
 	mockAPI := &plugintest.API{}
 	mockCtrl := gomock.NewController(t)
 	mockedStore := mocks.NewMockKVStore(mockCtrl)
@@ -421,7 +426,6 @@ func TestHandleGetAllLinkedProjects(t *testing.T) {
 }
 
 func TestHandleUnlinkProject(t *testing.T) {
-	defer monkey.UnpatchAll()
 	mockAPI := &plugintest.API{}
 	mockCtrl := gomock.NewController(t)
 	mockedStore := mocks.NewMockKVStore(mockCtrl)
@@ -483,19 +487,21 @@ func TestHandleUnlinkProject(t *testing.T) {
 		t.Run(testCase.description, func(t *testing.T) {
 			mockAPI.On("LogError", mock.AnythingOfType("string"), mock.AnythingOfType("string"), mock.AnythingOfType("string"))
 
-			monkey.PatchInstanceMethod(reflect.TypeOf(p), "IsProjectLinked", func(*Plugin, []serializers.ProjectDetails, serializers.ProjectDetails) (*serializers.ProjectDetails, bool) {
+			p.testSeams.isProjectLinkedFunc = func(*Plugin, []serializers.ProjectDetails, serializers.ProjectDetails) (*serializers.ProjectDetails, bool) {
 				return &serializers.ProjectDetails{}, true
-			})
+			}
+
+			origMarshal := jsonMarshalFunc
+			defer func() { jsonMarshalFunc = origMarshal }()
+			jsonMarshalFunc = func(interface{}) ([]byte, error) {
+				return []byte{}, testCase.marshalError
+			}
 
 			if testCase.statusCode == http.StatusOK {
 				mockedStore.EXPECT().GetAllProjects(testutils.MockMattermostUserID).Return(testCase.projectList, nil)
 				project := testCase.project
 				mockedStore.EXPECT().DeleteProject(&project).Return(nil)
 			}
-
-			monkey.Patch(json.Marshal, func(interface{}) ([]byte, error) {
-				return []byte{}, testCase.marshalError
-			})
 
 			req := httptest.NewRequest(http.MethodPost, "/project/unlink", bytes.NewBufferString(testCase.body))
 			req.Header.Add(constants.HeaderMattermostUserID, testutils.MockMattermostUserID)
@@ -509,7 +515,6 @@ func TestHandleUnlinkProject(t *testing.T) {
 }
 
 func TestHandleGetUserAccountDetails(t *testing.T) {
-	defer monkey.UnpatchAll()
 	mockAPI := &plugintest.API{}
 	mockCtrl := gomock.NewController(t)
 	mockedStore := mocks.NewMockKVStore(mockCtrl)
@@ -552,12 +557,13 @@ func TestHandleGetUserAccountDetails(t *testing.T) {
 		t.Run(testCase.description, func(t *testing.T) {
 			mockAPI.On("LogError", mock.AnythingOfType("string"), mock.AnythingOfType("string"), mock.AnythingOfType("string"))
 			mockAPI.On("PublishWebSocketEvent", mock.AnythingOfType("string"), mock.Anything, mock.AnythingOfType("*model.WebsocketBroadcast")).Return(nil)
-			mockedStore.EXPECT().LoadAzureDevopsUserIDFromMattermostUser(testutils.MockMattermostUserID).Return(testutils.MockAzureDevopsUserID, nil)
 			mockedStore.EXPECT().LoadAzureDevopsUserDetails(testutils.MockAzureDevopsUserID).Return(testCase.user, testCase.loadUserError)
 
-			monkey.Patch(json.Marshal, func(interface{}) ([]byte, error) {
+			origMarshal := jsonMarshalFunc
+			defer func() { jsonMarshalFunc = origMarshal }()
+			jsonMarshalFunc = func(interface{}) ([]byte, error) {
 				return []byte{}, testCase.marshalError
-			})
+			}
 
 			req := httptest.NewRequest(http.MethodGet, "/user", bytes.NewBufferString(`{}`))
 			req.Header.Add(constants.HeaderMattermostUserID, testutils.MockMattermostUserID)
@@ -571,7 +577,6 @@ func TestHandleGetUserAccountDetails(t *testing.T) {
 }
 
 func TestHandleCreateSubscriptions(t *testing.T) {
-	defer monkey.UnpatchAll()
 	mockAPI := &plugintest.API{}
 	mockCtrl := gomock.NewController(t)
 	mockedClient := mocks.NewMockClient(mockCtrl)
@@ -663,18 +668,23 @@ func TestHandleCreateSubscriptions(t *testing.T) {
 			privacySettings := model.PrivacySettings{ShowFullName: &showFullName}
 			mockAPI.On("GetConfig", mock.AnythingOfType("string")).Return(&model.Config{PrivacySettings: privacySettings}, nil)
 
-			monkey.Patch(json.Marshal, func(interface{}) ([]byte, error) {
+			origMarshal := jsonMarshalFunc
+			defer func() { jsonMarshalFunc = origMarshal }()
+			jsonMarshalFunc = func(interface{}) ([]byte, error) {
 				return []byte{}, testCase.marshalError
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(p), "IsProjectLinked", func(*Plugin, []serializers.ProjectDetails, serializers.ProjectDetails) (*serializers.ProjectDetails, bool) {
+			}
+			p.testSeams.isProjectLinkedFunc = func(*Plugin, []serializers.ProjectDetails, serializers.ProjectDetails) (*serializers.ProjectDetails, bool) {
 				return &serializers.ProjectDetails{}, true
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(p), "IsSubscriptionPresent", func(*Plugin, []*serializers.SubscriptionDetails, *serializers.SubscriptionDetails) (*serializers.SubscriptionDetails, bool) {
+			}
+			p.testSeams.isSubscriptionPresentFunc = func(*Plugin, []*serializers.SubscriptionDetails, *serializers.SubscriptionDetails) (*serializers.SubscriptionDetails, bool) {
 				return &serializers.SubscriptionDetails{}, false
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(p), "CheckValidChannelForSubscription", func(*Plugin, string, string) (int, error) {
+			}
+			p.testSeams.checkValidChannelForSubscriptionFunc = func(*Plugin, string, string) (int, error) {
 				return 0, nil
-			})
+			}
+			p.testSeams.getSubscriptionsForAccessibleFunc = func(*Plugin, []*serializers.SubscriptionDetails, string, string, string) ([]*serializers.SubscriptionDetails, error) {
+				return nil, nil
+			}
 
 			if testCase.statusCode == http.StatusOK {
 				mockedClient.EXPECT().CreateSubscription(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(&serializers.SubscriptionValue{
@@ -698,7 +708,6 @@ func TestHandleCreateSubscriptions(t *testing.T) {
 }
 
 func TestHandleGetSubscriptions(t *testing.T) {
-	defer monkey.UnpatchAll()
 	mockAPI := &plugintest.API{}
 	mockCtrl := gomock.NewController(t)
 	mockedStore := mocks.NewMockKVStore(mockCtrl)
@@ -749,13 +758,13 @@ func TestHandleGetSubscriptions(t *testing.T) {
 			mockAPI.On("LogError", testutils.GetMockArgumentsWithType("string", 3)...)
 			mockAPI.On("LogWarn", testutils.GetMockArgumentsWithType("string", 3)...)
 
-			monkey.PatchInstanceMethod(reflect.TypeOf(p), "IsProjectLinked", func(*Plugin, []serializers.ProjectDetails, serializers.ProjectDetails) (*serializers.ProjectDetails, bool) {
+			p.testSeams.isProjectLinkedFunc = func(*Plugin, []serializers.ProjectDetails, serializers.ProjectDetails) (*serializers.ProjectDetails, bool) {
 				return &serializers.ProjectDetails{}, testCase.isProjectLinked
-			})
+			}
 
-			monkey.PatchInstanceMethod(reflect.TypeOf(p), "GetSubscriptionsForAccessibleChannelsOrProjects", func(_ *Plugin, _ []*serializers.SubscriptionDetails, _, _, _ string) ([]*serializers.SubscriptionDetails, error) {
+			p.testSeams.getSubscriptionsForAccessibleFunc = func(*Plugin, []*serializers.SubscriptionDetails, string, string, string) ([]*serializers.SubscriptionDetails, error) {
 				return nil, testCase.GetSubscriptionsForAccessibleChannelsOrProjectsError
-			})
+			}
 
 			if testCase.isTeamIDValid {
 				if testCase.isProjectLinked {
@@ -764,13 +773,17 @@ func TestHandleGetSubscriptions(t *testing.T) {
 				mockedStore.EXPECT().GetAllProjects(testutils.MockMattermostUserID).Return([]serializers.ProjectDetails{}, nil)
 			}
 
-			monkey.Patch(json.Marshal, func(interface{}) ([]byte, error) {
+			origMarshal := jsonMarshalFunc
+			defer func() { jsonMarshalFunc = origMarshal }()
+			jsonMarshalFunc = func(interface{}) ([]byte, error) {
 				return []byte{}, testCase.marshalError
-			})
+			}
 
-			monkey.Patch(model.IsValidId, func(_ string) bool {
+			origIsValidID := isValidIDFunc
+			defer func() { isValidIDFunc = origIsValidID }()
+			isValidIDFunc = func(_ string) bool {
 				return testCase.isTeamIDValid
-			})
+			}
 
 			req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/subscriptions/%s/%s/%s", testutils.MockTeamID, testutils.MockOrganization, testutils.MockProjectName), bytes.NewBufferString(`{}`))
 			req.Header.Add(constants.HeaderMattermostUserID, testutils.MockMattermostUserID)
@@ -784,7 +797,6 @@ func TestHandleGetSubscriptions(t *testing.T) {
 }
 
 func TestHandleSubscriptionNotifications(t *testing.T) {
-	defer monkey.UnpatchAll()
 	mockAPI := &plugintest.API{}
 	p := setupMockPlugin(mockAPI, nil, nil)
 	for _, testCase := range []struct {
@@ -1040,17 +1052,21 @@ func TestHandleSubscriptionNotifications(t *testing.T) {
 			mockAPI.On("LogError", testutils.GetMockArgumentsWithType("string", 3)...)
 			mockAPI.On("CreatePost", mock.AnythingOfType("*model.Post")).Return(&model.Post{}, nil)
 
-			monkey.Patch(model.IsValidId, func(string) bool {
+			origIsValidID := isValidIDFunc
+			defer func() { isValidIDFunc = origIsValidID }()
+			isValidIDFunc = func(string) bool {
 				return testCase.isValidChannelID
-			})
+			}
 
-			monkey.Patch(time.Parse, func(_, _ string) (time.Time, error) {
+			origTimeParse := timeParseFunc
+			defer func() { timeParseFunc = origTimeParse }()
+			timeParseFunc = func(_, _ string) (time.Time, error) {
 				return time.Time{}, testCase.parseTimeError
-			})
+			}
 
-			monkey.PatchInstanceMethod(reflect.TypeOf(p), "VerifySubscriptionWebhookSecretAndGetChannelID", func(_ *Plugin, _, _ string) (string, int, error) {
+			p.testSeams.verifySubscriptionWebhookSecretFunc = func(_ *Plugin, _, _ string) (string, int, error) {
 				return testCase.channelID, testCase.statusCode, testCase.err
-			})
+			}
 
 			req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("%s?%s=%s&%s=%s", constants.PathSubscriptionNotifications, constants.AzureDevopsQueryParamChannelID, testCase.channelID, constants.AzureDevopsQueryParamWebhookSecret, testCase.webhookSecret), bytes.NewBufferString(testCase.body))
 
@@ -1063,7 +1079,6 @@ func TestHandleSubscriptionNotifications(t *testing.T) {
 }
 
 func TestHandleDeleteSubscriptions(t *testing.T) {
-	defer monkey.UnpatchAll()
 	mockAPI := &plugintest.API{}
 	mockCtrl := gomock.NewController(t)
 	mockedClient := mocks.NewMockClient(mockCtrl)
@@ -1117,9 +1132,9 @@ func TestHandleDeleteSubscriptions(t *testing.T) {
 			mockAPI.On("LogError", testutils.GetMockArgumentsWithType("string", 3)...)
 			mockAPI.On("LogDebug", testutils.GetMockArgumentsWithType("string", 3)...)
 
-			monkey.PatchInstanceMethod(reflect.TypeOf(p), "IsSubscriptionPresent", func(*Plugin, []*serializers.SubscriptionDetails, *serializers.SubscriptionDetails) (*serializers.SubscriptionDetails, bool) {
+			p.testSeams.isSubscriptionPresentFunc = func(*Plugin, []*serializers.SubscriptionDetails, *serializers.SubscriptionDetails) (*serializers.SubscriptionDetails, bool) {
 				return &serializers.SubscriptionDetails{}, true
-			})
+			}
 
 			if testCase.statusCode == http.StatusOK {
 				mockedClient.EXPECT().DeleteSubscription(gomock.Any(), gomock.Any(), gomock.Any()).Return(testCase.statusCode, testCase.err)
@@ -1140,7 +1155,6 @@ func TestHandleDeleteSubscriptions(t *testing.T) {
 }
 
 func TestHandlePipelineApproveOrRejectRunRequest(t *testing.T) {
-	defer monkey.UnpatchAll()
 	mockAPI := &plugintest.API{}
 	mockCtrl := gomock.NewController(t)
 	mockedClient := mocks.NewMockClient(mockCtrl)
@@ -1220,6 +1234,13 @@ func TestHandlePipelineApproveOrRejectRunRequest(t *testing.T) {
 			mockAPI.On("SendEphemeralPost", mock.AnythingOfType("string"), mock.AnythingOfType("*model.Post")).Return(&model.Post{Message: "mockMessage"})
 			mockAPI.On("UpdateEphemeralPost", mock.AnythingOfType("string"), mock.AnythingOfType("*model.Post")).Return(nil)
 
+			p.testSeams.updatePipelineRunApprovalPostFunc = func(_ *Plugin, _ []*serializers.ApprovalStep, _ int, _, _, _ string) error {
+				return testCase.updatePipelineRunApprovalPostError
+			}
+			p.testSeams.dmFunc = func(_ *Plugin, _, _ string, _ bool, _ ...interface{}) (string, error) {
+				return "", nil
+			}
+
 			if !testCase.isPayloadInvalid {
 				mockedClient.EXPECT().UpdatePipelineRunApprovalRequest(gomock.Any(), testutils.MockOrganization, testutils.MockProjectID, testutils.MockMattermostUserID).Return(&serializers.PipelineRunApproveResponse{
 					Value: []*serializers.PipelineRunResponseValue{
@@ -1231,14 +1252,6 @@ func TestHandlePipelineApproveOrRejectRunRequest(t *testing.T) {
 			if testCase.updatePipelineRunApprovalRequestStatus == http.StatusInternalServerError {
 				mockedClient.EXPECT().GetRunApprovalDetails(testutils.MockOrganization, testutils.MockProjectID, testutils.MockMattermostUserID, testutils.MockApproverID).Return(&serializers.PipelineRunApprovalDetails{}, testCase.getRunApprovalDetailsStatus, testCase.getRunApprovalDetailsError)
 			}
-
-			monkey.PatchInstanceMethod(reflect.TypeOf(p), "UpdatePipelineRunApprovalPost", func(_ *Plugin, _ []*serializers.ApprovalStep, _ int, _, _, _ string) error {
-				return testCase.updatePipelineRunApprovalPostError
-			})
-
-			monkey.PatchInstanceMethod(reflect.TypeOf(p), "DM", func(_ *Plugin, _, _ string, _ bool, _ ...interface{}) (string, error) {
-				return "", nil
-			})
 
 			body := validBody
 			if testCase.isPayloadInvalid {
@@ -1257,7 +1270,6 @@ func TestHandlePipelineApproveOrRejectRunRequest(t *testing.T) {
 }
 
 func TestHandlePipelineApproveOrRejectReleaseRequest(t *testing.T) {
-	defer monkey.UnpatchAll()
 	mockAPI := &plugintest.API{}
 	mockCtrl := gomock.NewController(t)
 	mockedClient := mocks.NewMockClient(mockCtrl)
@@ -1334,6 +1346,13 @@ func TestHandlePipelineApproveOrRejectReleaseRequest(t *testing.T) {
 			mockAPI.On("SendEphemeralPost", mock.AnythingOfType("string"), mock.AnythingOfType("*model.Post")).Return(&model.Post{})
 			mockAPI.On("UpdateEphemeralPost", mock.AnythingOfType("string"), mock.AnythingOfType("*model.Post")).Return(nil)
 
+			p.testSeams.updatePipelineReleaseApprovalPostFunc = func(_ *Plugin, _, _, _ string) error {
+				return testCase.updatePipelineReleaseApprovalPostError
+			}
+			p.testSeams.dmFunc = func(_ *Plugin, _, _ string, _ bool, _ ...interface{}) (string, error) {
+				return "", nil
+			}
+
 			if !testCase.isPayloadInvalid {
 				mockedClient.EXPECT().UpdatePipelineApprovalRequest(gomock.Any(), testutils.MockOrganization, testutils.MockProjectName, testutils.MockMattermostUserID, 1234).Return(testCase.updatePipelineApprovalRequestStatus, testCase.updatePipelineReleaseApprovalRequestError)
 			}
@@ -1341,14 +1360,6 @@ func TestHandlePipelineApproveOrRejectReleaseRequest(t *testing.T) {
 			if testCase.updatePipelineApprovalRequestStatus == http.StatusBadRequest {
 				mockedClient.EXPECT().GetApprovalDetails(testutils.MockOrganization, testutils.MockProjectName, testutils.MockMattermostUserID, 1234).Return(&serializers.PipelineApprovalDetails{}, testCase.getApprovalDetailsStatus, testCase.getApprovalDetailsError)
 			}
-
-			monkey.PatchInstanceMethod(reflect.TypeOf(p), "UpdatePipelineReleaseApprovalPost", func(_ *Plugin, _, _, _ string) error {
-				return testCase.updatePipelineReleaseApprovalPostError
-			})
-
-			monkey.PatchInstanceMethod(reflect.TypeOf(p), "DM", func(_ *Plugin, _, _ string, _ bool, _ ...interface{}) (string, error) {
-				return "", nil
-			})
 
 			body := validBody
 			if testCase.isPayloadInvalid {
@@ -1367,7 +1378,6 @@ func TestHandlePipelineApproveOrRejectReleaseRequest(t *testing.T) {
 }
 
 func TestHandlePipelineCommentModal(t *testing.T) {
-	defer monkey.UnpatchAll()
 	mockAPI := &plugintest.API{}
 	mockCtrl := gomock.NewController(t)
 	mockedClient := mocks.NewMockClient(mockCtrl)
@@ -1442,9 +1452,9 @@ func TestHandlePipelineCommentModal(t *testing.T) {
 				mockedClient.EXPECT().OpenDialogRequest(gomock.Any(), testutils.MockMattermostUserID).Return(testCase.statusCode, testCase.openModalError)
 			}
 
-			monkey.PatchInstanceMethod(reflect.TypeOf(p), "DM", func(_ *Plugin, _, _ string, _ bool, _ ...interface{}) (string, error) {
+			p.testSeams.dmFunc = func(_ *Plugin, _, _ string, _ bool, _ ...interface{}) (string, error) {
 				return "", nil
-			})
+			}
 
 			req := httptest.NewRequest(http.MethodGet, "/mockPath", bytes.NewBufferString(testCase.body))
 			req.Header.Add(constants.HeaderMattermostUserID, testutils.MockMattermostUserID)
@@ -1458,7 +1468,6 @@ func TestHandlePipelineCommentModal(t *testing.T) {
 }
 
 func TestHandleGetSubscriptionFilterPossibleValues(t *testing.T) {
-	defer monkey.UnpatchAll()
 	mockAPI := &plugintest.API{}
 	mockCtrl := gomock.NewController(t)
 	mockedClient := mocks.NewMockClient(mockCtrl)

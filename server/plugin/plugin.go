@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -16,8 +17,12 @@ import (
 
 	"github.com/mattermost/mattermost-plugin-azure-devops/server/config"
 	"github.com/mattermost/mattermost-plugin-azure-devops/server/constants"
+	"github.com/mattermost/mattermost-plugin-azure-devops/server/serializers"
 	"github.com/mattermost/mattermost-plugin-azure-devops/server/store"
 )
+
+// isLinkPresentFunc is a seam for IsLinkPresent, allowing tests to simulate link detection without monkey-patching.
+var isLinkPresentFunc func(msg string, regex string) ([]string, string, bool)
 
 // Plugin implements the interface expected by the Mattermost server to communicate between the server and plugin processes.
 type Plugin struct {
@@ -36,6 +41,42 @@ type Plugin struct {
 
 	// user ID of the bot account
 	botUserID string
+
+	// testSeams allow overriding Plugin behavior in tests without monkey-patching.
+	testSeams *pluginTestSeams
+}
+
+type pluginTestSeams struct {
+	isLinkPresentFunc                 func(msg string, regex string) ([]string, string, bool)
+	isProjectLinkedFunc                  func(*Plugin, []serializers.ProjectDetails, serializers.ProjectDetails) (*serializers.ProjectDetails, bool)
+	isSubscriptionPresentFunc            func(*Plugin, []*serializers.SubscriptionDetails, *serializers.SubscriptionDetails) (*serializers.SubscriptionDetails, bool)
+	checkValidChannelForSubscriptionFunc func(*Plugin, string, string) (int, error)
+	getSubscriptionsForAccessibleFunc    func(*Plugin, []*serializers.SubscriptionDetails, string, string, string) ([]*serializers.SubscriptionDetails, error)
+	verifySubscriptionWebhookSecretFunc  func(*Plugin, string, string) (string, int, error)
+	updatePipelineRunApprovalPostFunc    func(*Plugin, []*serializers.ApprovalStep, int, string, string, string) error
+	updatePipelineReleaseApprovalPostFunc func(*Plugin, string, string, string) error
+	dmFunc                               func(*Plugin, string, string, bool, ...interface{}) (string, error)
+	addAuthorizationFunc                 func(*Plugin, *http.Request, string) error
+	isAccessTokenExpiredFunc             func(*Plugin, string) (bool, string)
+	refreshOAuthTokenFunc                func(*Plugin, string, string) error
+	mattermostUserAlreadyConnectedFunc   func(*Plugin, string) bool
+	parseSubscriptionsToCommandResponseFunc func(*Plugin, []*serializers.SubscriptionDetails, string, string, string, string, string) string
+	generateOAuthConnectURLFunc          func(*Plugin, string) string
+	closeBrowserWindowFunc               func(*Plugin, http.ResponseWriter)
+	generateOAuthTokenFunc               func(*Plugin, string, string, string) error
+	getSiteURLFunc                       func(*Plugin) string
+	getPluginURLPathFunc                 func(*Plugin) string
+	decryptFunc                          func(*Plugin, []byte, []byte) ([]byte, error)
+	encodeFunc                          func(*Plugin, []byte) string
+	encryptFunc                          func(*Plugin, []byte, []byte) ([]byte, error)
+	generateAndStoreOAuthTokenFunc       func(*Plugin, string, url.Values, bool) error
+	generateAndStorePatTokenFunc         func(*Plugin, string, string) error
+	decodeFunc                           func(*Plugin, string) ([]byte, error)
+	parseAuthTokenFunc                   func(*Plugin, string) (string, error)
+	postTaskPreviewFunc                  func(*Plugin, []string, string, string) (*model.Post, string)
+	postPullRequestPreviewFunc           func(*Plugin, []string, string, string, string) (*model.Post, string)
+	postBuildDetailsPreviewFunc          func(*Plugin, []string, string, string, string) (*model.Post, string)
+	postReleaseDetailsPreviewFunc        func(*Plugin, []string, string, string, string) (*model.Post, string)
 }
 
 // getConfiguration retrieves the active configuration under lock, making it safe to use
@@ -101,6 +142,9 @@ func (p *Plugin) ServeHTTP(_ *plugin.Context, w http.ResponseWriter, r *http.Req
 
 // Function to check if link is present in the message and return link data
 func IsLinkPresent(msg string, regex string) ([]string, string, bool) {
+	if isLinkPresentFunc != nil {
+		return isLinkPresentFunc(msg, regex)
+	}
 	linkRegex := regexp.MustCompile(regex)
 	link := linkRegex.FindString(msg)
 	if link == "" {

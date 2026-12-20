@@ -38,6 +38,12 @@ type Client interface {
 type client struct {
 	plugin     *Plugin
 	httpClient *http.Client
+
+	testSeams *clientTestSeams
+}
+
+type clientTestSeams struct {
+	callFunc func(*client, string, string, string, string, string, io.Reader, interface{}, url.Values) ([]byte, int, error)
 }
 
 type ErrorResponse struct {
@@ -442,6 +448,9 @@ func (c *client) CallJSON(url, path, method, mattermostUserID string, in, out in
 
 // Makes HTTP request to REST APIs
 func (c *client) Call(basePath, method, path, contentType string, mattermostUserID string, inBody io.Reader, out interface{}, formValues url.Values) (responseData []byte, statusCode int, err error) {
+	if c.testSeams != nil && c.testSeams.callFunc != nil {
+		return c.testSeams.callFunc(c, basePath, method, path, contentType, mattermostUserID, inBody, out, formValues)
+	}
 	errContext := fmt.Sprintf("Azure DevOps: Call failed: method:%s, path:%s", method, path)
 	URL, err := c.parsePath(basePath, path, method)
 	if err != nil {
@@ -589,5 +598,6 @@ func InitClient(p *Plugin) Client {
 	return &client{
 		plugin:     p,
 		httpClient: &http.Client{},
+		testSeams:  &clientTestSeams{},
 	}
 }

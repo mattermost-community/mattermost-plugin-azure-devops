@@ -7,12 +7,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"reflect"
-	"strconv"
 	"testing"
 	"time"
 
-	"bou.ke/monkey"
 	"github.com/golang/mock/gomock"
 	"github.com/mattermost/mattermost-server/v5/model"
 	"github.com/mattermost/mattermost-server/v5/plugin/plugintest"
@@ -27,8 +24,7 @@ import (
 )
 
 func TestOAuthConnect(t *testing.T) {
-	defer monkey.UnpatchAll()
-	p := Plugin{}
+	p := &Plugin{testSeams: &pluginTestSeams{}}
 	mockAPI := &plugintest.API{}
 	p.API = mockAPI
 	for _, testCase := range []struct {
@@ -54,16 +50,16 @@ func TestOAuthConnect(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "MattermostUserAlreadyConnected", func(_ *Plugin, _ string) bool {
+			p.testSeams.mattermostUserAlreadyConnectedFunc = func(_ *Plugin, _ string) bool {
 				return testCase.isConnected
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "GenerateOAuthConnectURL", func(_ *Plugin, _ string) string {
+			}
+			p.testSeams.generateOAuthConnectURLFunc = func(_ *Plugin, _ string) string {
 				return "mockRedirectURL"
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "CloseBrowserWindowWithHTTPResponse", func(_ *Plugin, _ http.ResponseWriter) {})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "DM", func(_ *Plugin, _, _ string, _ bool, _ ...interface{}) (string, error) {
+			}
+			p.testSeams.closeBrowserWindowFunc = func(_ *Plugin, _ http.ResponseWriter) {}
+			p.testSeams.dmFunc = func(_ *Plugin, _, _ string, _ bool, _ ...interface{}) (string, error) {
 				return "", testCase.DMErr
-			})
+			}
 
 			req := httptest.NewRequest(http.MethodGet, "/oauth/connect", bytes.NewBufferString(`{}`))
 
@@ -76,8 +72,7 @@ func TestOAuthConnect(t *testing.T) {
 }
 
 func TestOAuthComplete(t *testing.T) {
-	defer monkey.UnpatchAll()
-	p := Plugin{}
+	p := &Plugin{testSeams: &pluginTestSeams{}}
 	mockAPI := &plugintest.API{}
 	p.API = mockAPI
 	for _, testCase := range []struct {
@@ -131,10 +126,10 @@ func TestOAuthComplete(t *testing.T) {
 		},
 	} {
 		t.Run(testCase.description, func(t *testing.T) {
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "GenerateOAuthToken", func(_ *Plugin, _, _, _ string) error {
+			p.testSeams.generateOAuthTokenFunc = func(_ *Plugin, _, _, _ string) error {
 				return testCase.oAuthTokenErr
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "CloseBrowserWindowWithHTTPResponse", func(_ *Plugin, _ http.ResponseWriter) {})
+			}
+			p.testSeams.closeBrowserWindowFunc = func(_ *Plugin, _ http.ResponseWriter) {}
 			mockAPI.On("LogError", testutils.GetMockArgumentsWithType("string", 3)...)
 
 			req := httptest.NewRequest(http.MethodGet, "/oauth/complete", bytes.NewBufferString(`{}`))
@@ -151,8 +146,7 @@ func TestOAuthComplete(t *testing.T) {
 }
 
 func TestGenerateOAuthToken(t *testing.T) {
-	defer monkey.UnpatchAll()
-	p := Plugin{}
+	p := &Plugin{testSeams: &pluginTestSeams{}}
 	mockAPI := &plugintest.API{}
 	mockCtrl := gomock.NewController(t)
 	mockedStore := mocks.NewMockKVStore(mockCtrl)
@@ -177,12 +171,12 @@ func TestGenerateOAuthToken(t *testing.T) {
 		t.Run(testCase.description, func(t *testing.T) {
 			mockAPI.On("PublishWebSocketEvent", mock.AnythingOfType("string"), mock.Anything, mock.AnythingOfType("*model.WebsocketBroadcast")).Return(nil)
 
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "DM", func(_ *Plugin, _, _ string, _ bool, _ ...interface{}) (string, error) {
+			p.testSeams.dmFunc = func(_ *Plugin, _, _ string, _ bool, _ ...interface{}) (string, error) {
 				return "", testCase.DMError
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "GenerateAndStoreOAuthToken", func(_ *Plugin, _ string, _ url.Values, _ bool) error {
+			}
+			p.testSeams.generateAndStoreOAuthTokenFunc = func(_ *Plugin, _ string, _ url.Values, _ bool) error {
 				return nil
-			})
+			}
 
 			if testCase.expectedError == "" {
 				mockedStore.EXPECT().VerifyOAuthState(testCase.mmuserID, testCase.state).Return(testCase.verifyOAuthError)
@@ -199,8 +193,7 @@ func TestGenerateOAuthToken(t *testing.T) {
 }
 
 func TestRefreshOAuthToken(t *testing.T) {
-	defer monkey.UnpatchAll()
-	p := Plugin{}
+	p := &Plugin{testSeams: &pluginTestSeams{}}
 	for _, testCase := range []struct {
 		description   string
 		decodeError   error
@@ -250,24 +243,24 @@ func TestRefreshOAuthToken(t *testing.T) {
 					AzureDevopsOAuthClientSecret: "mockAzureDevopsOAuthClientSecret",
 				})
 
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "DM", func(_ *Plugin, _, _ string, _ bool, _ ...interface{}) (string, error) {
+			p.testSeams.dmFunc = func(_ *Plugin, _, _ string, _ bool, _ ...interface{}) (string, error) {
 				return "", testCase.DMErr
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "Decode", func(_ *Plugin, _ string) ([]byte, error) {
+			}
+			p.testSeams.decodeFunc = func(_ *Plugin, _ string) ([]byte, error) {
 				return nil, testCase.decodeError
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "GetSiteURL", func(_ *Plugin) string {
+			}
+			p.testSeams.getSiteURLFunc = func(_ *Plugin) string {
 				return "mockSiteURL"
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "GetPluginURLPath", func(_ *Plugin) string {
+			}
+			p.testSeams.getPluginURLPathFunc = func(_ *Plugin) string {
 				return "mockPluginURLPath"
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "Decrypt", func(_ *Plugin, _, _ []byte) ([]byte, error) {
+			}
+			p.testSeams.decryptFunc = func(_ *Plugin, _, _ []byte) ([]byte, error) {
 				return nil, testCase.decryptError
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "GenerateAndStoreOAuthToken", func(_ *Plugin, _ string, _ url.Values, _ bool) error {
+			}
+			p.testSeams.generateAndStoreOAuthTokenFunc = func(_ *Plugin, _ string, _ url.Values, _ bool) error {
 				return nil
-			})
+			}
 
 			err := p.RefreshOAuthToken(testutils.MockMattermostUserID, "mockRefreshToken")
 			if testCase.expectedError != "" {
@@ -281,8 +274,7 @@ func TestRefreshOAuthToken(t *testing.T) {
 }
 
 func TestGenerateAndStoreOAuthToken(t *testing.T) {
-	defer monkey.UnpatchAll()
-	p := Plugin{}
+	p := &Plugin{testSeams: &pluginTestSeams{}}
 	mockCtrl := gomock.NewController(t)
 	mockedClient := mocks.NewMockClient(mockCtrl)
 	mockedStore := mocks.NewMockKVStore(mockCtrl)
@@ -309,19 +301,21 @@ func TestGenerateAndStoreOAuthToken(t *testing.T) {
 			mockedClient.EXPECT().GetUserProfile("me", "").Return(&serializers.UserProfile{}, 200, nil)
 			mockedStore.EXPECT().LoadAzureDevopsUserDetails("").Return(&serializers.User{}, nil)
 
-			monkey.Patch(strconv.Atoi, func(string) (int, error) {
+			origAtoi := strconvAtoiFunc
+			defer func() { strconvAtoiFunc = origAtoi }()
+			strconvAtoiFunc = func(string) (int, error) {
 				return 0, nil
-			})
+			}
 
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "DM", func(_ *Plugin, _, _ string, _ bool, _ ...interface{}) (string, error) {
+			p.testSeams.dmFunc = func(_ *Plugin, _, _ string, _ bool, _ ...interface{}) (string, error) {
 				return "", testCase.DMErr
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "Encrypt", func(_ *Plugin, _, _ []byte) ([]byte, error) {
+			}
+			p.testSeams.encryptFunc = func(_ *Plugin, _, _ []byte) ([]byte, error) {
 				return nil, nil
-			})
-			monkey.PatchInstanceMethod(reflect.TypeOf(&p), "Encode", func(_ *Plugin, _ []byte) string {
+			}
+			p.testSeams.encodeFunc = func(_ *Plugin, _ []byte) string {
 				return ""
-			})
+			}
 
 			if testCase.storeError == nil {
 				mockedStore.EXPECT().StoreAzureDevopsUserDetailsWithMattermostUserID(&serializers.User{
@@ -347,8 +341,7 @@ func TestGenerateAndStoreOAuthToken(t *testing.T) {
 }
 
 func TestIsAccessTokenExpired(t *testing.T) {
-	defer monkey.UnpatchAll()
-	p := Plugin{}
+	p := &Plugin{testSeams: &pluginTestSeams{}}
 	mockAPI := &plugintest.API{}
 	mockCtrl := gomock.NewController(t)
 	mockedStore := mocks.NewMockKVStore(mockCtrl)
@@ -395,7 +388,7 @@ func TestIsAccessTokenExpired(t *testing.T) {
 }
 
 func TestUserAlreadyConnected(t *testing.T) {
-	p := Plugin{}
+	p := &Plugin{testSeams: &pluginTestSeams{}}
 	mockAPI := &plugintest.API{}
 	p.API = mockAPI
 	mockCtrl := gomock.NewController(t)

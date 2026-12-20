@@ -18,15 +18,33 @@ type KVStore interface {
 
 type Store struct {
 	api plugin.API
+
+	testSeams *storeTestSeams
+}
+
+type storeTestSeams struct {
+	loadFunc             func(string) ([]byte, error)
+	storeFunc            func(string, []byte) error
+	storeTTLFunc         func(string, []byte, int64) error
+	deleteFunc           func(string) error
+	storeJSONFunc        func(string, interface{}) error
+	loadJSONFunc         func(string, interface{}) error
+	atomicModifyFunc     func(string, func([]byte) ([]byte, error)) error
+	getProjectFunc       func() (*ProjectList, error)
+	getSubscriptionListFunc func() (*SubscriptionList, error)
+	loadAzureDevopsUserIDFunc func(mattermostUserID string) (string, error)
 }
 
 func NewStore(api plugin.API) KVStore {
 	return &Store{
-		api,
+		api: api,
 	}
 }
 
 func (s *Store) Load(key string) ([]byte, error) {
+	if s.testSeams != nil && s.testSeams.loadFunc != nil {
+		return s.testSeams.loadFunc(key)
+	}
 	data, appErr := s.api.KVGet(key)
 	if appErr != nil {
 		return nil, errors.WithMessage(appErr, "failed plugin KVGet")
@@ -38,6 +56,9 @@ func (s *Store) Load(key string) ([]byte, error) {
 }
 
 func (s *Store) Store(key string, data []byte) error {
+	if s.testSeams != nil && s.testSeams.storeFunc != nil {
+		return s.testSeams.storeFunc(key, data)
+	}
 	if appErr := s.api.KVSet(key, data); appErr != nil {
 		return errors.WithMessagef(appErr, "failed plugin KVSet %q", key)
 	}
@@ -45,6 +66,9 @@ func (s *Store) Store(key string, data []byte) error {
 }
 
 func (s *Store) StoreTTL(key string, data []byte, ttlSeconds int64) error {
+	if s.testSeams != nil && s.testSeams.storeTTLFunc != nil {
+		return s.testSeams.storeTTLFunc(key, data, ttlSeconds)
+	}
 	appErr := s.api.KVSetWithExpiry(key, data, ttlSeconds)
 	if appErr != nil {
 		return errors.WithMessagef(appErr, "failed plugin KVSet (ttl: %vs) %q", ttlSeconds, key)
@@ -61,6 +85,9 @@ func (s *Store) StoreWithOptions(key string, value []byte, opts model.PluginKVSe
 }
 
 func (s *Store) Delete(key string) error {
+	if s.testSeams != nil && s.testSeams.deleteFunc != nil {
+		return s.testSeams.deleteFunc(key)
+	}
 	appErr := s.api.KVDelete(key)
 	if appErr != nil {
 		return errors.WithMessagef(appErr, "failed plugin KVDelete %q", key)
